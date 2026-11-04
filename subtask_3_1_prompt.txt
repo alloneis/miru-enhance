@@ -1,0 +1,68 @@
+﻿You are an expert Flutter/Dart developer.
+TASK: Create lib/views/dialogs/captcha_challenge_dialog.dart for client-side captcha verification (slider, Cloudflare, image verification).
+
+Requirements:
+1. File path: lib/views/dialogs/captcha_challenge_dialog.dart
+2. Imports:
+   - package:flutter/material.dart
+   - package:flutter_inappwebview/flutter_inappwebview.dart
+   - package:miru_app/utils/miru_storage.dart
+   - package:miru_app/utils/request.dart
+   - package:miru_app/utils/log.dart
+3. Class CaptchaChallengeResult:
+   `dart
+   class CaptchaChallengeResult {
+     final bool success;
+     final String cookies;
+     final String? token;
+     final String finalUrl;
+
+     CaptchaChallengeResult({
+       required this.success,
+       required this.cookies,
+       this.token,
+       required this.finalUrl,
+     });
+   }
+   `
+4. Class CaptchaChallengeDialog (StatefulWidget):
+   - Parameters:
+     - inal String challengeUrl;
+     - inal String title;
+     - inal String? finishUrlKeyword;
+     - inal String? baseSite;
+   - Static method:
+     `dart
+     static Future<CaptchaChallengeResult?> show(
+       BuildContext context, {
+       required String challengeUrl,
+       String title = '安全人机验证',
+       String? finishUrlKeyword,
+       String? baseSite,
+     })
+     `
+     Uses showDialog<CaptchaChallengeResult> with arrierDismissible: false.
+5. State implementation:
+   - State variables: InAppWebViewController? webViewController;, late String currentUrl = widget.challengeUrl;, double progress = 0;
+   - Helper Future<String> _extractCookies():
+     - Uses CookieManager.instance().getCookies(url: WebUri(currentUrl))
+     - Formats as '=' joined by '; '
+   - Helper Future<void> _completeVerification(bool success):
+     - Extract cookies
+     - Save to MiruRequest.setCookie(cookieStr, widget.baseSite ?? currentUrl)
+     - Pop dialog returning CaptchaChallengeResult(success: success, cookies: cookieStr, finalUrl: currentUrl)
+   - UI Layout:
+     - Dialog container (e.g. Dialog with constrained width/height, rounded corners).
+     - Title bar:
+       - Title text: widget.title
+       - Action buttons: Refresh, Close (returns success: false), and a prominent '我已完成验证' (Verification Completed) button.
+     - Content:
+       - If progress < 1.0, show LinearProgressIndicator(value: progress)
+       - Expanded InAppWebView:
+         - initialUrlRequest: URLRequest(url: WebUri(widget.challengeUrl))
+         - initialSettings: InAppWebViewSettings(userAgent: MiruStorage.getUASetting(), javaScriptEnabled: true, cacheEnabled: true, thirdPartyCookiesEnabled: true)
+         - onProgressChanged: updates progress
+         - onLoadStop: updates currentUrl, and if widget.finishUrlKeyword != null && currentUrl.contains(widget.finishUrlKeyword!), automatically calls _completeVerification(true).
+         - onUpdateVisitedHistory: updates currentUrl
+
+Write the complete code to lib/views/dialogs/captcha_challenge_dialog.dart. Ensure 0 analyzer errors and warnings.
