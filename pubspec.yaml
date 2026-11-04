@@ -10,8 +10,8 @@ dependencies:
   desktop_multi_window: ^0.2.0
   dio: ^5.3.2
   dio_cookie_manager: ^3.1.0+1
-  easy_refresh: ^3.3.2+1
-  fluent_ui: ^4.7.6
+  easy_refresh: ^4.0.0
+  fluent_ui: ^4.13.0
   flutter:
     sdk: flutter
   flutter_animate: ^4.1.1+1
@@ -51,7 +51,7 @@ dependencies:
   device_info_plus: ^9.0.3
   android_intent_plus: ^4.0.2
   crypto: ^3.0.3
-  extended_image: ^8.2.0
+  extended_image: ^10.1.0
   flutter_hls_parser: ^2.0.1
   image_gallery_saver: ^2.0.3
   flutter_socks_proxy: ^0.0.3
@@ -72,6 +72,8 @@ dev_dependencies:
 
 dependency_overrides:
   intl: any
+  win32: ^5.5.4
+  flutter_js: ^0.8.7
 
 flutter:
   uses-material-design: true
