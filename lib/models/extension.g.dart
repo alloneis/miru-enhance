@@ -202,6 +202,12 @@ ExtensionFikushonWatch _$ExtensionFikushonWatchFromJson(
           (json['content'] as List<dynamic>).map((e) => e as String).toList(),
       title: json['title'] as String,
       subtitle: json['subtitle'] as String?,
+      headers: (json['headers'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, e as String),
+      ),
+      rawNodes: (json['rawNodes'] as List<dynamic>?)
+          ?.map((e) => ContentNode.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
 
 Map<String, dynamic> _$ExtensionFikushonWatchToJson(
@@ -210,6 +216,8 @@ Map<String, dynamic> _$ExtensionFikushonWatchToJson(
       'content': instance.content,
       'title': instance.title,
       'subtitle': instance.subtitle,
+      'headers': instance.headers,
+      'rawNodes': instance.rawNodes,
     };
 
 ExtensionLog _$ExtensionLogFromJson(Map<String, dynamic> json) => ExtensionLog(

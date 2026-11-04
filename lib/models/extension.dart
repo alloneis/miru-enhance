@@ -199,21 +199,113 @@ class ExtensionMangaWatch {
   Map<String, dynamic> toJson() => _$ExtensionMangaWatchToJson(this);
 }
 
+enum ContentNodeType { text, image }
+
+class ContentNode {
+  final ContentNodeType type;
+  final String content;
+  final Map<String, String>? headers;
+
+  ContentNode({
+    required this.type,
+    required this.content,
+    this.headers,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'type': type.name,
+        'content': content,
+        if (headers != null) 'headers': headers,
+      };
+
+  factory ContentNode.fromJson(Map<String, dynamic> json) => ContentNode(
+        type: json['type'] == 'image'
+            ? ContentNodeType.image
+            : ContentNodeType.text,
+        content: json['content'] as String? ?? '',
+        headers: (json['headers'] as Map?)?.cast<String, String>(),
+      );
+}
+
 @JsonSerializable()
 class ExtensionFikushonWatch {
+  static final RegExp _htmlImageRegex = RegExp(
+    r'<img[^>]*\bsrc\s*=\s*["\x27]([^"\x27]+)["\x27]',
+    caseSensitive: false,
+  );
+  static final RegExp _markdownImageRegex = RegExp(
+    r'!\[[^\]]*\]\(([^)\s]+)\)',
+  );
+  static final RegExp _standaloneImageUrlRegex = RegExp(
+    r'\.(?:png|jpe?g|webp|gif)(?:[?#][^\s]*)?$',
+    caseSensitive: false,
+  );
+  static final RegExp _whitespaceRegex = RegExp(r'\s');
+
   final List<String> content;
   final String title;
   final String? subtitle;
+  late Map<String, String>? headers;
+  late List<ContentNode>? rawNodes;
   ExtensionFikushonWatch({
     required this.content,
     required this.title,
     this.subtitle,
+    this.headers,
+    this.rawNodes,
   });
 
   factory ExtensionFikushonWatch.fromJson(Map<String, dynamic> json) =>
       _$ExtensionFikushonWatchFromJson(json);
 
   Map<String, dynamic> toJson() => _$ExtensionFikushonWatchToJson(this);
+
+  List<ContentNode> get nodes {
+    if (rawNodes != null && rawNodes!.isNotEmpty) {
+      return rawNodes!;
+    }
+
+    final nodes = <ContentNode>[];
+    for (final paragraph in content) {
+      final trimmed = paragraph.trim();
+
+      final htmlMatch = _htmlImageRegex.firstMatch(paragraph);
+      if (htmlMatch != null) {
+        nodes.add(ContentNode(
+          type: ContentNodeType.image,
+          content: htmlMatch.group(1) ?? '',
+          headers: headers,
+        ));
+        continue;
+      }
+
+      final markdownMatch = _markdownImageRegex.firstMatch(paragraph);
+      if (markdownMatch != null) {
+        nodes.add(ContentNode(
+          type: ContentNodeType.image,
+          content: markdownMatch.group(1) ?? '',
+          headers: headers,
+        ));
+        continue;
+      }
+
+      if (!_whitespaceRegex.hasMatch(trimmed) &&
+          _standaloneImageUrlRegex.hasMatch(trimmed)) {
+        nodes.add(ContentNode(
+          type: ContentNodeType.image,
+          content: trimmed,
+          headers: headers,
+        ));
+        continue;
+      }
+
+      nodes.add(ContentNode(
+        type: ContentNodeType.text,
+        content: paragraph,
+      ));
+    }
+    return nodes;
+  }
 }
 
 @JsonSerializable()

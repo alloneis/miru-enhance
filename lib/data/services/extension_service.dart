@@ -837,7 +837,9 @@ async function stringify(callback) {
           result.headers ??= await _defaultHeaders;
           return result;
         default:
-          return ExtensionFikushonWatch.fromJson(data);
+          final result = ExtensionFikushonWatch.fromJson(data);
+          result.headers ??= await _defaultHeaders;
+          return result;
       }
     });
   }
