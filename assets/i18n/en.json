@@ -299,6 +299,15 @@
     "copy-message": "Copy error message",
     "show-report-checkbox": "Show report dialog when app starts"
   },
+  "network-test": {
+    "title": "Network Connectivity Test",
+    "url": "Test URL",
+    "test": "Test",
+    "testing": "Testing...",
+    "latency": "Latency",
+    "status-code": "Status Code",
+    "failed": "Failed"
+  },
   "anilist": {
     "title": "AniList Tracking",
     "login-hint-1": "Seems you haven't logged into AniList yet",

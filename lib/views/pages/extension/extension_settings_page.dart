@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:get/get.dart';
+import 'package:miru_app/models/extension.dart';
 import 'package:miru_app/models/extension_setting.dart';
+import 'package:miru_app/views/dialogs/network_test_dialog.dart';
 import 'package:miru_app/views/pages/code_edit_page.dart';
 import 'package:miru_app/controllers/extension/extension_settings_controller.dart';
 import 'package:miru_app/views/widgets/extension/info_card.dart';
@@ -128,6 +130,20 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
     return list;
   }
 
+  Widget _buildNetworkTestTile(Extension extension) {
+    return SettingsTile(
+      isCard: true,
+      title: 'network-test.title'.i18n,
+      buildSubtitle: () => extension.webSite,
+      trailing: TextButton(
+        child: Text('network-test.test'.i18n),
+        onPressed: () {
+          NetworkTestDialog.show(context, extension: extension);
+        },
+      ),
+    );
+  }
+
   Widget _buildAndroid(BuildContext context) {
     return Obx(() {
       if (c.runtime.value == null) {
@@ -239,6 +255,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                   },
                 ),
               ),
+              _buildNetworkTestTile(extension),
               ...settingsContent(),
             ]
           ],
@@ -273,6 +290,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                               },
                             ),
                           ),
+                          _buildNetworkTestTile(extension),
                           ...settingsContent(),
                         ],
                       ),
@@ -426,6 +444,20 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                                 context: context,
                                 content: 'cookie-clean.success'.i18n,
                                 severity: fluent.InfoBarSeverity.success,
+                              );
+                            },
+                          ),
+                        ),
+                        SettingsTile(
+                          isCard: true,
+                          title: 'network-test.title'.i18n,
+                          buildSubtitle: () => extension.webSite,
+                          trailing: fluent.FilledButton(
+                            child: Text('network-test.test'.i18n),
+                            onPressed: () {
+                              NetworkTestDialog.show(
+                                context,
+                                extension: extension,
                               );
                             },
                           ),

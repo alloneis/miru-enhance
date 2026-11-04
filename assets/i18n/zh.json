@@ -266,6 +266,15 @@
     "upgrade": "升级",
     "start": "启动"
   },
+  "network-test": {
+    "title": "网络连通性测试",
+    "url": "测试地址",
+    "test": "测试",
+    "testing": "测试中...",
+    "latency": "延迟",
+    "status-code": "状态码",
+    "failed": "失败"
+  },
   "anilist": {
     "title": "Anilist 追踪",
     "login-hint-1": "你需要登录 AniList 才能使用此功能",

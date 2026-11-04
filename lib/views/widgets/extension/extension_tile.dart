@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:miru_app/models/extension.dart';
+import 'package:miru_app/views/dialogs/network_test_dialog.dart';
 import 'package:miru_app/views/pages/code_edit_page.dart';
 import 'package:miru_app/views/pages/extension/extension_settings_page.dart';
 import 'package:miru_app/router/router.dart';
@@ -53,6 +54,17 @@ class _ExtensionTileState extends State<ExtensionTile> {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  ListTile(
+                    leading: const Icon(Icons.network_check),
+                    title: Text('network-test.title'.i18n),
+                    onTap: () {
+                      Get.back();
+                      NetworkTestDialog.show(
+                        this.context,
+                        extension: widget.extension,
+                      );
+                    },
+                  ),
                   ListTile(
                     leading: const Icon(Icons.code),
                     title: Text('extension.edit-code'.i18n),
@@ -159,6 +171,17 @@ class _ExtensionTileState extends State<ExtensionTile> {
                   builder: (context) {
                     return fluent.MenuFlyout(
                       items: [
+                        fluent.MenuFlyoutItem(
+                          leading: const Icon(fluent.FluentIcons.network_tower),
+                          text: Text('network-test.title'.i18n),
+                          onPressed: () {
+                            fluent.Flyout.of(context).close();
+                            NetworkTestDialog.show(
+                              this.context,
+                              extension: widget.extension,
+                            );
+                          },
+                        ),
                         fluent.MenuFlyoutItem(
                           leading: const Icon(fluent.FluentIcons.code),
                           text: Text('extension.edit-code'.i18n),
