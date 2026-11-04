@@ -26,6 +26,7 @@ class Extension {
     this.icon,
     this.url,
     this.description,
+    this.envPackage,
   });
 
   final bool nsfw;
@@ -40,6 +41,7 @@ class Extension {
   String? icon;
   String? url;
   String? description;
+  String? envPackage;
 
   factory Extension.fromJson(Map<String, dynamic> json) =>
       _$ExtensionFromJson(json);

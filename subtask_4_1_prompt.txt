@@ -1,0 +1,63 @@
+﻿You are an expert Flutter/Dart developer.
+TASK: Extend data models in lib/models/extension.dart, lib/models/extension.g.dart, and lib/data/services/extension_service.dart to support multimodal rich content (mixed text paragraphs and images).
+
+Requirements:
+1. In lib/models/extension.dart:
+   - Define ContentNodeType:
+     `dart
+     enum ContentNodeType { text, image }
+     `
+   - Define ContentNode:
+     `dart
+     class ContentNode {
+       final ContentNodeType type;
+       final String content;
+       final Map<String, String>? headers;
+
+       ContentNode({
+         required this.type,
+         required this.content,
+         this.headers,
+       });
+
+       Map<String, dynamic> toJson() => {
+         'type': type.name,
+         'content': content,
+         if (headers != null) 'headers': headers,
+       };
+
+       factory ContentNode.fromJson(Map<String, dynamic> json) => ContentNode(
+         type: json['type'] == 'image' ? ContentNodeType.image : ContentNodeType.text,
+         content: json['content'] as String? ?? '',
+         headers: (json['headers'] as Map?)?.cast<String, String>(),
+       );
+     }
+     `
+   - In ExtensionFikushonWatch:
+     - Add Map<String, String>? headers; field.
+     - Add List<ContentNode>? rawNodes; field.
+     - Add constructor parameter 	his.headers, and 	his.rawNodes,.
+     - Add getter List<ContentNode> get nodes:
+       - If awNodes != null && rawNodes!.isNotEmpty, return awNodes!.
+       - Otherwise, parse content:
+         - For each paragraph string:
+           - Check HTML <img ... src="url" ...> (extract url as image node).
+           - Check Markdown ![alt](url) (extract url as image node).
+           - Check standalone image URLs (ending with .png, .jpg, .jpeg, .webp, .gif).
+           - If matched, add ContentNode(type: ContentNodeType.image, content: url, headers: headers).
+           - Otherwise, add ContentNode(type: ContentNodeType.text, content: paragraph).
+       - Return the list of ContentNode.
+2. In lib/models/extension.g.dart:
+   - Update _ to parse headers and awNodes.
+   - Update _ to serialize headers and awNodes.
+3. In lib/data/services/extension_service.dart:
+   - In watch(String url):
+     - Under default: (fikushon branch):
+       `dart
+       final result = ExtensionFikushonWatch.fromJson(data);
+       result.headers ??= await _defaultHeaders;
+       return result;
+       `
+4. Verify with dart analyze --fatal-warnings that 0 analyzer errors exist.
+
+Apply these changes directly to disk.

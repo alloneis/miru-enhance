@@ -238,11 +238,38 @@ class ExtensionService {
       return elements;
     }
 
+    Future<String> jsOpenLogin(dynamic args) async {
+      final pathOrUrl = args[0] as String? ?? '';
+      String targetUrl;
+      if (pathOrUrl.startsWith('http')) {
+        targetUrl = pathOrUrl;
+      } else if (pathOrUrl.isEmpty) {
+        targetUrl = extension.webSite;
+      } else {
+        targetUrl = extension.webSite + pathOrUrl;
+      }
+
+      final cookie = await Get.to<String>(
+        () => AuthWebViewPage(
+          initialUrl: targetUrl,
+          title: 'Login - ${extension.name}',
+          package: extension.package,
+          baseSite: extension.webSite,
+        ),
+      );
+      final result = cookie ?? '';
+      if (result.isNotEmpty) {
+        await setCookie(result);
+      }
+      return result;
+    }
+
     runtime.onMessage('getSetting', (dynamic args) => jsGetMessage(args));
     // 日志
     runtime.onMessage('log', (args) => jsLog(args));
     // 请求
     runtime.onMessage('request', (args) => jsRequest(args));
+    runtime.onMessage('openLogin', (args) => jsOpenLogin(args));
     // 设置
     runtime.onMessage('registerSetting', (args) => jsRegisterSetting(args));
     // 清理扩展设置
@@ -276,6 +303,7 @@ class ExtensionService {
       handleDartBridge('querySelector$className', jsQuerySelector);
       handleDartBridge('registerSetting$className', jsRegisterSetting);
       handleDartBridge('getSetting$className', jsGetMessage);
+      handleDartBridge('openLogin', jsOpenLogin);
     }
     // 初始化运行扩展
     await _initRunExtension(content);
@@ -429,6 +457,9 @@ class Extension {
     console.log(JSON.stringify([settings]));
     this.settingKeys.push(settings.key);
     return await handlePromise("registerSetting$className",JSON.stringify([settings]));
+  }
+  async openLogin(url) {
+    return await handlePromise("openLogin", JSON.stringify([url || ""]));
   }
   async load() {}
 }
@@ -607,6 +638,9 @@ async function stringify(callback) {
               console.log(JSON.stringify([settings]));
               this.settingKeys.push(settings.key);
               return sendMessage("registerSetting", JSON.stringify([settings]));
+            }
+            async openLogin(url) {
+              return await sendMessage("openLogin", JSON.stringify([url || ""]));
             }
             async load() {}
           }
