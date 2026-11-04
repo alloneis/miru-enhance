@@ -1,0 +1,52 @@
+﻿You are an expert Flutter/Dart developer.
+TASK: In lib/data/services/extension_service.dart, expose an asynchronous erifyCaptcha(challengeUrl, options) bridge to the JS runtime so extensions can forward bot/captcha challenges (slider, Cloudflare 5s shield, turnstile, image captcha) to the client UI.
+
+Detailed Instructions:
+1. Import package:miru_app/views/dialogs/captcha_challenge_dialog.dart.
+2. Define jsVerifyCaptcha(dynamic args) async:
+   - Parse rgs:
+     - Can be a List [challengeUrl, options] or json decoded from String.
+     - Extract challengeUrl (String). If not absolute, prepend extension.webSite.
+     - Extract options (Map) if present; read 	itle (default: '\ - 安全人机验证') and inishUrlKeyword (String?).
+   - If Get.context == null, return jsonEncode({'success': false, 'error': 'No BuildContext available'}).
+   - Show dialog:
+     `dart
+     final result = await CaptchaChallengeDialog.show(
+       Get.context!,
+       challengeUrl: targetUrl,
+       title: title,
+       finishUrlKeyword: finishKeyword,
+       baseSite: extension.webSite,
+     );
+     `
+   - If esult != null && result.success && result.cookies.isNotEmpty:
+     - Save cookies: wait setCookie(result.cookies);
+   - Return JSON-encoded map:
+     `dart
+     jsonEncode({
+       'success': result?.success ?? false,
+       'cookies': result?.cookies ?? '',
+       'finalUrl': result?.finalUrl ?? '',
+     });
+     `
+3. Register bridge channels:
+   - For non-Linux: untime.onMessage('verifyCaptcha', (args) => jsVerifyCaptcha(args));
+   - For Linux: inside if (Platform.isLinux), add handleDartBridge('verifyCaptcha\', jsVerifyCaptcha);
+4. In the injected JS Extension base class:
+   - In Linux JS template:
+     `javascript
+     async verifyCaptcha(challengeUrl, options) {
+       const res = await handlePromise("verifyCaptcha\", JSON.stringify([challengeUrl, options || {}]));
+       try { return JSON.parse(res); } catch(e) { return res; }
+     }
+     `
+   - In non-Linux JS template:
+     `javascript
+     async verifyCaptcha(challengeUrl, options) {
+       const res = await sendMessage("verifyCaptcha", JSON.stringify([challengeUrl, options || {}]));
+       try { return JSON.parse(res); } catch(e) { return res; }
+     }
+     `
+5. Ensure zero analyzer warnings and errors.
+
+Apply this directly to lib/data/services/extension_service.dart.
