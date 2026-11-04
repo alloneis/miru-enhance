@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart';
 import 'package:miru_app/data/services/extension_jscore_plugin.dart';
+import 'package:miru_app/data/services/js_env_service.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_storage.dart';
 import 'package:miru_app/utils/request.dart';
@@ -614,6 +615,22 @@ async function stringify(callback) {
             return typeof data === "object" ? JSON.stringify(data,0,2) : data;
           }
     ''');
+
+    try {
+      final envFiles = await JsEnvService.instance.getOrderedEnvFiles();
+      for (final file in envFiles) {
+        try {
+          final envContent = await file.readAsString();
+          if (envContent.isNotEmpty) {
+            runtime.evaluate(envContent);
+          }
+        } catch (e) {
+          MiruLog.e('Failed to evaluate JS env package ${file.path}: $e');
+        }
+      }
+    } catch (e) {
+      MiruLog.e('Failed to initialize JS env packages: $e');
+    }
 
     final ext = extScript.replaceAll(RegExp(r'export default class.*'),
         'class $className extends Extension {');

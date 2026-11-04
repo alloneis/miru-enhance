@@ -37,4 +37,8 @@ class MiruLog {
       file.deleteSync();
     }
   }
+
+  static void e(String message) {
+    logger.severe(message);
+  }
 }
