@@ -72,7 +72,8 @@ class _VideoDownloadSheetState extends State<VideoDownloadSheet> {
 
   DownloadTaskInfo? _findTask(ExtensionEpisode episode) {
     final taskId = _taskIdFor(episode);
-    for (final task in VideoDownloadManager.instance.tasks) {
+    final allTasks = VideoDownloadManager.instance.tasks.toList();
+    for (final task in allTasks) {
       if (task.id == taskId) {
         return task;
       }
@@ -226,13 +227,13 @@ class _VideoDownloadSheetState extends State<VideoDownloadSheet> {
     if (Platform.isAndroid) {
       return ListTile(
         title: Text(episode.name),
-        trailing: _buildAndroidTrailing(episode),
+        trailing: Obx(() => _buildAndroidTrailing(episode)),
         onTap: () => _onEpisodeTap(episode),
       );
     }
     return fluent.ListTile(
       title: Text(episode.name),
-      trailing: _buildDesktopTrailing(episode),
+      trailing: Obx(() => _buildDesktopTrailing(episode)),
       onPressed: () => _onEpisodeTap(episode),
     );
   }
@@ -312,11 +313,9 @@ class _VideoDownloadSheetState extends State<VideoDownloadSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Obx(
-      () => PlatformBuildWidget(
-        androidBuilder: _buildAndroid,
-        desktopBuilder: _buildDesktop,
-      ),
+    return PlatformBuildWidget(
+      androidBuilder: _buildAndroid,
+      desktopBuilder: _buildDesktop,
     );
   }
 }
