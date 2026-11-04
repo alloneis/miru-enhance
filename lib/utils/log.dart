@@ -38,6 +38,10 @@ class MiruLog {
     }
   }
 
+  static void w(String message) {
+    logger.warning(message);
+  }
+
   static void e(String message) {
     logger.severe(message);
   }

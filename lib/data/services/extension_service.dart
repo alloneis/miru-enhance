@@ -70,11 +70,20 @@ class ExtensionService {
     jsRequest(dynamic args) async {
       _cuurentRequestUrl = args[0];
       final headers = args[1]['headers'] ?? {};
+      final url = args[0];
       if (headers['User-Agent'] == null) {
         headers['User-Agent'] = MiruStorage.getUASetting();
       }
+      if (headers['Cookie'] == null) {
+        var cookie = await MiruRequest.getCookie(url);
+        if (cookie.isEmpty) {
+          cookie = await MiruRequest.getCookie(extension.webSite);
+        }
+        if (cookie.isNotEmpty) {
+          headers['Cookie'] = cookie;
+        }
+      }
 
-      final url = args[0];
       final method = args[1]['method'] ?? 'get';
       final requestBody = args[1]['data'];
 
@@ -716,11 +725,15 @@ async function stringify(callback) {
   }
 
   Future<Map<String, String>> get _defaultHeaders async {
-    return {
+    final cookie = await MiruRequest.getCookie(extension.webSite);
+    final headers = <String, String>{
       "Referer": _cuurentRequestUrl,
       "User-Agent": MiruStorage.getUASetting(),
-      "Cookie": await listCookie(),
     };
+    if (cookie.isNotEmpty) {
+      headers["Cookie"] = cookie;
+    }
+    return headers;
   }
 
   Future<List<ExtensionListItem>> latest(int page) async {

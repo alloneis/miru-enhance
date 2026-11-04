@@ -19,6 +19,17 @@ class MiruRequest {
     dio = Dio();
     final cookieManager = CookieManager(_cookieJar);
     dio.interceptors.add(cookieManager);
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final userAgent = options.headers['User-Agent'];
+          if (userAgent == null || userAgent.toString().isEmpty) {
+            options.headers['User-Agent'] = MiruStorage.getUASetting();
+          }
+          handler.next(options);
+        },
+      ),
+    );
     refreshProxy();
     isInitialized = true;
   }
@@ -44,12 +55,43 @@ class MiruRequest {
   }
 
   static Future<void> setCookie(String cookies, String url) async {
-    final cookieList = cookies.split(';');
-    for (final cookie in cookieList) {
-      await _cookieJar.saveFromResponse(
-        Uri.parse(url),
-        [Cookie.fromSetCookieValue(cookie)],
-      );
+    final uri = Uri.parse(url);
+    final cookieList = <Cookie>[];
+
+    for (final part in cookies.split(';')) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+
+      final separatorIndex = trimmed.indexOf('=');
+      if (separatorIndex <= 0) {
+        // Flag-only Set-Cookie attributes such as "HttpOnly" or "Secure"
+        // carry no value and are not cookies themselves.
+        continue;
+      }
+
+      final name = trimmed.substring(0, separatorIndex).trim();
+      final value = trimmed.substring(separatorIndex + 1).trim();
+
+      // Ignore Set-Cookie attributes so they are not stored as cookies.
+      if (_setCookieAttributes.contains(name.toLowerCase())) {
+        continue;
+      }
+
+      try {
+        cookieList.add(
+          Cookie(name, value)
+            ..domain = uri.host
+            ..path = '/',
+        );
+      } catch (_) {
+        // Skip malformed cookie substrings instead of aborting the save.
+      }
+    }
+
+    if (cookieList.isNotEmpty) {
+      await _cookieJar.saveFromResponse(uri, cookieList);
     }
   }
 
@@ -57,4 +99,15 @@ class MiruRequest {
     final cookies = await _cookieJar.loadForRequest(Uri.parse(url));
     return cookies.map((e) => e.toString()).join(';');
   }
+
+  static const Set<String> _setCookieAttributes = {
+    'expires',
+    'max-age',
+    'domain',
+    'path',
+    'samesite',
+    'secure',
+    'httponly',
+    'priority',
+  };
 }

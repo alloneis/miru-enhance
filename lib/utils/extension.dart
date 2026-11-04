@@ -110,6 +110,7 @@ class ExtensionUtils {
       final savePath = path.join(extensionsDir, '${ext.package}.js');
       // 保存文件
       File(savePath).writeAsStringSync(script);
+      await checkAndEnsureEnvPackage(ext);
       runtimes[ext.package] = await ExtensionService().initRuntime(ext);
       _reloadPage();
     } catch (e) {
@@ -142,11 +143,148 @@ class ExtensionUtils {
         if (path.basenameWithoutExtension(p) != ext.package) {
           throw Exception("Inconsistency between file name and package name");
         }
+        await checkAndEnsureEnvPackage(ext);
         runtimes[ext.package] = await ExtensionService().initRuntime(ext);
       } catch (e) {
         extensionErrorMap[p] = e.toString();
       }
     }
+  }
+
+  /// Checks the extension's declared JS environment package dependency before
+  /// its runtime starts. Missing packages are downloaded from the extension's
+  /// own web site when possible; otherwise a warning is logged.
+  static Future<void> checkAndEnsureEnvPackage(Extension extension) async {
+    final envPackage = extension.envPackage;
+    if (envPackage == null || envPackage.trim().isEmpty) {
+      return;
+    }
+
+    // The declaration follows the "package-name@required-version" format,
+    // e.g. "jsencrypt@3.3.2". The version part is optional.
+    final parts = envPackage.split('@');
+    final packageName = parts.first.trim();
+    final requiredVersion = parts.length > 1 ? parts[1].trim() : null;
+
+    if (packageName.isEmpty) {
+      MiruLog.w(
+        'Extension "${extension.package}" declares an invalid env package: '
+        '"$envPackage"',
+      );
+      return;
+    }
+
+    try {
+      final installedPackages =
+          await JsEnvService.instance.listInstalledPackages();
+      final hasValidPackage = installedPackages.any((package) {
+        if (package.name != packageName) {
+          return false;
+        }
+        if (requiredVersion == null || requiredVersion.isEmpty) {
+          return true;
+        }
+        return _envVersionSatisfies(package.version, requiredVersion);
+      });
+      if (hasValidPackage) {
+        return;
+      }
+
+      final installed = await _tryDownloadEnvPackage(
+        extension,
+        packageName,
+        requiredVersion,
+      );
+      if (!installed) {
+        MiruLog.w(
+          'Extension "${extension.package}" requires env package: '
+          '"$envPackage"',
+        );
+      }
+    } catch (e) {
+      MiruLog.w(
+        'Failed to check env package "$envPackage" for extension '
+        '"${extension.package}": $e',
+      );
+    }
+  }
+
+  static Future<bool> _tryDownloadEnvPackage(
+    Extension extension,
+    String packageName,
+    String? requiredVersion,
+  ) async {
+    for (final url in _envPackageCandidateUrls(extension, packageName)) {
+      try {
+        final installed = await JsEnvService.instance
+            .downloadAndInstallPackage(
+              packageName,
+              url,
+              version: requiredVersion,
+            )
+            .timeout(const Duration(seconds: 15));
+        if (installed) {
+          return true;
+        }
+      } catch (_) {
+        // Try the next candidate source.
+      }
+    }
+    return false;
+  }
+
+  static List<String> _envPackageCandidateUrls(
+    Extension extension,
+    String packageName,
+  ) {
+    final webSite = extension.webSite.trim();
+    if (webSite.isEmpty) {
+      return const [];
+    }
+    final base = webSite.endsWith('/') ? webSite : '$webSite/';
+    return [
+      '${base}env/$packageName.js',
+      '$base$packageName.js',
+    ];
+  }
+
+  /// Compares an installed package version against a required version such as
+  /// "1.2.3", "^1.0.0", ">=2.0.0", or "*".
+  static bool _envVersionSatisfies(String installed, String required) {
+    final actual = _cleanVersion(installed);
+    final expected = _cleanVersion(required);
+
+    if (expected.isEmpty || expected == '*') {
+      return true;
+    }
+    if (expected.startsWith('^')) {
+      return _compareVersions(actual, expected.substring(1).trim()) >= 0;
+    }
+    if (expected.startsWith('>=')) {
+      return _compareVersions(actual, expected.substring(2).trim()) >= 0;
+    }
+    return actual == expected;
+  }
+
+  static String _cleanVersion(String version) =>
+      version.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '');
+
+  static int _compareVersions(String a, String b) {
+    final aParts =
+        a.split('.').map((part) => int.tryParse(part) ?? 0).toList();
+    final bParts =
+        b.split('.').map((part) => int.tryParse(part) ?? 0).toList();
+    final length =
+        aParts.length > bParts.length ? aParts.length : bParts.length;
+    for (var i = 0; i < length; i++) {
+      final aPart = i < aParts.length ? aParts[i] : 0;
+      final bPart = i < bParts.length ? bParts[i] : 0;
+      final comparison = aPart.compareTo(bPart);
+      if (comparison != 0) {
+        return comparison;
+      }
+    }
+    return 0;
   }
 
   static _reloadPage() {
