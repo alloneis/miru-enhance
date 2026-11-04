@@ -44,9 +44,7 @@ dependencies:
   cookie_jar: ^4.0.8
   flutter_inappwebview: ^6.0.0
   flutter_windows_webview:
-    git:
-      url: https://github.com/MiaoMint/flutter_windows_webview
-      ref: master
+    path: plugins/flutter_windows_webview
   webview_cookie_manager: ^2.0.6
   html: ^0.15.4
   xpath_selector_html_parser: ^3.0.1
@@ -71,6 +69,9 @@ dev_dependencies:
   isar_generator: ^3.1.0+1
   build_runner: ^2.4.5
   json_serializable: ^6.7.0
+
+dependency_overrides:
+  intl: any
 
 flutter:
   uses-material-design: true
