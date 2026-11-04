@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -113,8 +112,7 @@ globalThis.location = globalThis.location || { href: '', protocol: 'https:' };
     String? version,
   }) async {
     try {
-      final client = MiruRequest.isInitialized ? dio : Dio();
-      final response = await client.get<String>(url);
+      final response = await dio.get<String>(url);
       final content = response.data;
       if (content == null || content.trim().isEmpty) {
         return false;

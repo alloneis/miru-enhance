@@ -1,4 +1,10 @@
-﻿The dart analyzer produced the following warning:
-warning - lib\data\services\js_env_service.dart:3:8 - Unused import: 'package:dio/dio.dart'. Try removing the import directive. - unused_import
+﻿The dart analyzer produced the following error:
+error - lib\data\services\js_env_service.dart:115:56 - The method 'Dio' isn't defined for the type 'JsEnvService'. Try correcting the name to the name of an existing method, or defining a method named 'Dio'. - undefined_method
 
-Please fix this issue in lib/data/services/js_env_service.dart by removing the unused import directive. Ensure the file has zero analyzer warnings and errors.
+Please fix this issue in lib/data/services/js_env_service.dart.
+In lib/utils/request.dart, dio is exported as late final Dio dio; and initialized in MiruRequest.ensureInitialized().
+If package:dio/dio.dart is imported, hide unused symbols or use dio directly:
+In downloadAndInstallPackage, you can simply use:
+inal response = await dio.get<String>(url);
+(or import package:dio/dio.dart if the Dio type/constructor is needed).
+Ensure there are 0 analyzer errors and 0 analyzer warnings!

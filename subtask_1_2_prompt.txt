@@ -1,0 +1,15 @@
+﻿You are an expert Flutter/Dart developer.
+TASK: In lib/data/services/extension_service.dart, integrate dynamic JS environment package pre-injection before the extension script executes.
+
+Detailed Instructions:
+1. Import package:miru_app/data/services/js_env_service.dart.
+2. Locate _initRunExtension(String extScript) async in lib/data/services/extension_service.dart.
+3. After the runtime evaluates the base polyfills and Extension base class (around line 617, right before inal ext = extScript.replaceAll(...)), insert logic to:
+   - Call inal envFiles = await JsEnvService.instance.getOrderedEnvFiles();
+   - Iterate over each ile in envFiles.
+   - Read the file content as String (wait file.readAsString()).
+   - If non-empty, evaluate it in the runtime using untime.evaluate(envContent).
+   - Wrap individual package execution and the overall loop in try-catch blocks, logging any errors with MiruLog.e so that a failure in one environment package does not crash the entire extension.
+4. Keep all existing code, class structures, and method signatures intact.
+
+Apply this change directly to lib/data/services/extension_service.dart.
