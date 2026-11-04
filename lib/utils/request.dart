@@ -13,14 +13,14 @@ class MiruRequest {
     storage: FileStorage("${MiruDirectory.getDirectory}/.cookies/"),
   );
 
-  static bool _isInitialized = false;
+  static bool isInitialized = false;
 
   static Future<void> ensureInitialized() async {
     dio = Dio();
     final cookieManager = CookieManager(_cookieJar);
     dio.interceptors.add(cookieManager);
     refreshProxy();
-    _isInitialized = true;
+    isInitialized = true;
   }
 
   static refreshProxy() {
@@ -32,7 +32,7 @@ class MiruRequest {
       proxy = '$type ${MiruStorage.getSetting(SettingKey.proxy)}';
     }
 
-    if (!_isInitialized) {
+    if (!isInitialized) {
       SocksProxy.initProxy(proxy: proxy);
       return;
     }
