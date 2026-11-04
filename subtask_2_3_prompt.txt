@@ -1,0 +1,21 @@
+﻿You are an expert Flutter/Dart developer.
+TASK: Align browser fingerprints and ensure automatic cookie mounting across the network layer and JS extension requests in lib/utils/request.dart and lib/data/services/extension_service.dart.
+
+Requirements:
+1. In lib/utils/request.dart:
+   - In MiruRequest.ensureInitialized(), add an InterceptorsWrapper to dio.interceptors before or after cookieManager:
+     - On request, automatically set User-Agent header using MiruStorage.getUASetting() if options.headers['User-Agent'] is null or empty.
+   - Improve MiruRequest.setCookie(String cookies, String url):
+     - Robustly handle both Set-Cookie format and standard document.cookie format (
+ame=value; name2=value2).
+     - Split by ;, extract key=value, construct Cookie(name, value) with domain and path, and save to _cookieJar.saveFromResponse(uri, cookieList).
+     - Avoid unhandled exceptions on malformed cookie substrings.
+2. In lib/data/services/extension_service.dart:
+   - In get _defaultHeaders async:
+     - Fetch cookie for extension.webSite using wait MiruRequest.getCookie(extension.webSite).
+     - Ensure 'User-Agent': MiruStorage.getUASetting() and if cookie is non-empty, include 'Cookie': cookie.
+   - In jsRequest(dynamic args) async:
+     - If headers['Cookie'] == null, load existing cookies via wait MiruRequest.getCookie(url) or wait MiruRequest.getCookie(extension.webSite), and if present, attach to headers['Cookie'].
+3. Check all files and ensure zero analyzer warnings or errors.
+
+Apply these changes directly to disk.
