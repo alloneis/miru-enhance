@@ -66,7 +66,7 @@ class NovelController extends ReaderController<ExtensionFikushonWatch> {
   @override
   void onClose() {
     if (super.watchData.value != null) {
-      final totalProgress = watchData.value!.content.length.toString();
+      final totalProgress = watchData.value!.nodes.length.toString();
       super.addHistory(
         positions.value.toString(),
         totalProgress,

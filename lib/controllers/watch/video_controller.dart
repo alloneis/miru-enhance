@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:miru_app/data/providers/anilist_provider.dart';
 import 'package:miru_app/data/providers/bt_server_provider.dart';
 import 'package:miru_app/models/index.dart';
@@ -58,7 +59,11 @@ class VideoPlayerController extends GetxController {
   });
 
   // 播放器
-  final player = Player();
+  final player = Player(
+    configuration: const PlayerConfiguration(
+      bufferSize: 1500 * 1024 * 1024,
+    ),
+  );
   late final videoController = VideoController(player);
 
   final showSidebar = false.obs;
@@ -191,6 +196,7 @@ class VideoPlayerController extends GetxController {
     }
     _initSettings();
     _initPlayer();
+    await _setupPlayerCaching();
     play();
     super.onInit();
   }
@@ -379,6 +385,30 @@ class VideoPlayerController extends GetxController {
     player.stream.error.listen((event) {
       sendMessage(Message(Text(event)));
     });
+  }
+
+  // 设置播放器缓存与双重缓冲
+  Future<void> _setupPlayerCaching() async {
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final cacheDir = Directory(path.join(tempDir.path, 'miru_player_cache'));
+      if (!cacheDir.existsSync()) {
+        cacheDir.createSync(recursive: true);
+      }
+      if (player.platform is NativePlayer) {
+        final pp = player.platform as NativePlayer;
+        await pp.setProperty("demuxer-cache-dir", cacheDir.path);
+        await pp.setProperty("demuxer-max-bytes", "1572864000");
+        await pp.setProperty("demuxer-max-back-bytes", "524288000");
+        await pp.setProperty("af", "scaletempo2=max-speed=8");
+        if (Platform.isAndroid) {
+          await pp.setProperty("volume-max", "100");
+          await pp.setProperty("ao", "audiotrack");
+        }
+      }
+    } catch (e) {
+      MiruLog.w('Failed to set up player caching: $e');
+    }
   }
 
   // 播放

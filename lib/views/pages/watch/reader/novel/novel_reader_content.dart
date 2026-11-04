@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:miru_app/controllers/watch/novel_controller.dart';
+import 'package:miru_app/models/extension.dart';
 import 'package:miru_app/utils/i18n.dart';
 import 'package:miru_app/views/widgets/button.dart';
+import 'package:miru_app/views/widgets/cache_network_image.dart';
 import 'package:miru_app/views/widgets/platform_widget.dart';
 import 'package:miru_app/views/widgets/progress.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -86,6 +88,23 @@ class _NovelReaderContentState extends State<NovelReaderContent> {
                         )
                       : const SizedBox();
                 }
+                final node = watchData.nodes[index - 2];
+                if (node.type == ContentNodeType.image) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Center(
+                        child: CacheNetWorkImagePic(
+                          node.content,
+                          headers: node.headers ?? watchData.headers,
+                          fit: BoxFit.contain,
+                          canFullScreen: true,
+                        ),
+                      ),
+                    ),
+                  );
+                }
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 20),
                   child: SelectableText.rich(
@@ -93,7 +112,7 @@ class _NovelReaderContentState extends State<NovelReaderContent> {
                       children: [
                         const WidgetSpan(child: SizedBox(width: 40.0)),
                         TextSpan(
-                          text: watchData.content[index - 2],
+                          text: node.content,
                           style: TextStyle(
                             fontSize: fontSize,
                             fontWeight: FontWeight.w400,
@@ -107,7 +126,7 @@ class _NovelReaderContentState extends State<NovelReaderContent> {
                   ),
                 );
               },
-              itemCount: watchData.content.length + 2,
+              itemCount: watchData.nodes.length + 2,
             ),
           );
 
