@@ -21,6 +21,7 @@ import 'package:miru_app/models/index.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:miru_app/utils/router.dart';
+import 'package:miru_app/utils/video_download_manager.dart';
 import 'package:miru_app/views/dialogs/bt_dialog.dart';
 import 'package:miru_app/controllers/home_controller.dart';
 import 'package:miru_app/controllers/main_controller.dart';
@@ -419,6 +420,23 @@ class VideoPlayerController extends GetxController {
     }
     player.stop();
     isGettingWatchData.value = true;
+
+    // 如果剧集已经离线下载完成，则直接播放本地文件
+    final taskId = md5
+        .convert(
+          utf8.encode(
+            '${runtime.extension.package}|$detailUrl|$episodeGroupId|${playList[index.value].url}',
+          ),
+        )
+        .toString();
+    final localPath =
+        VideoDownloadManager.instance.getCompletedLocalPath(taskId);
+    if (localPath != null && File(localPath).existsSync()) {
+      await player.open(Media(localPath));
+      isGettingWatchData.value = false;
+      return;
+    }
+
     try {
       await getWatchData();
     } catch (e) {

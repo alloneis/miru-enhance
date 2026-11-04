@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:miru_app/models/extension.dart';
 import 'package:miru_app/controllers/detail_controller.dart';
 import 'package:miru_app/views/widgets/detail/detail_continue_play.dart';
+import 'package:miru_app/views/dialogs/video_download_sheet.dart';
 import 'package:miru_app/utils/miru_storage.dart';
 import 'package:miru_app/views/widgets/card_tile.dart';
 import 'package:miru_app/utils/i18n.dart';
@@ -84,7 +85,14 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
                   },
                   icon: const Icon(Icons.sort_rounded),
                 ),
-              )
+              ),
+              if (c.type == ExtensionType.bangumi)
+                IconButton(
+                  icon: const Icon(Icons.download_rounded),
+                  tooltip: '离线缓存',
+                  onPressed: () =>
+                      VideoDownloadSheet.show(context, controller: c),
+                ),
             ]),
           )
         ],
@@ -158,7 +166,13 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
                 // MiruStorage.setSetting(SettingKey.listMode, listMode);
               });
             },
-          )
+          ),
+          if (c.type == ExtensionType.bangumi)
+            fluent.IconButton(
+              icon: const Icon(fluent.FluentIcons.download),
+              onPressed: () =>
+                  VideoDownloadSheet.show(context, controller: c),
+            ),
         ]),
         trailing: Row(
           children: [
