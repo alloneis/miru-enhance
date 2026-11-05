@@ -6,6 +6,7 @@ import 'package:flutter_js/extensions/fetch.dart';
 import 'package:get/get.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart';
+import 'package:miru_app/data/services/browser_web_view_service.dart';
 import 'package:miru_app/data/services/extension_jscore_plugin.dart';
 import 'package:miru_app/data/services/js_env_service.dart';
 import 'package:miru_app/utils/log.dart';
@@ -20,6 +21,7 @@ import 'package:miru_app/models/index.dart';
 import 'package:miru_app/data/services/database_service.dart';
 import 'package:miru_app/utils/extension.dart';
 import 'package:miru_app/views/pages/auth_webview_page.dart';
+import 'package:miru_app/views/dialogs/captcha_challenge_dialog.dart';
 import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
 
 class ExtensionService {
@@ -273,12 +275,103 @@ class ExtensionService {
       return result;
     }
 
+    jsBrowserRender(dynamic args) async {
+      final argList = args is List ? args : <dynamic>[];
+      final url = argList.isNotEmpty ? argList[0]?.toString() ?? '' : '';
+      final rawOptions =
+          argList.length > 1 ? argList[1] : const <String, dynamic>{};
+      final options = rawOptions is Map
+          ? rawOptions.map(
+              (key, value) => MapEntry(key.toString(), value),
+            )
+          : <String, dynamic>{};
+
+      String? stringOption(String key) {
+        final value = options[key];
+        return value?.toString();
+      }
+
+      Duration timeout = const Duration(seconds: 15);
+      final timeoutMs = options['timeoutMs'];
+      if (timeoutMs is num) {
+        timeout = Duration(milliseconds: timeoutMs.toInt());
+      }
+
+      Map<String, String>? headers;
+      final rawHeaders = options['headers'];
+      if (rawHeaders is Map) {
+        headers = rawHeaders.map(
+          (key, value) => MapEntry(key.toString(), value?.toString() ?? ''),
+        );
+      }
+
+      final result = await BrowserWebViewService.instance.renderPage(
+        url,
+        timeout: timeout,
+        waitForSelector: stringOption('waitForSelector'),
+        evaluateJs: stringOption('evaluateJs'),
+        headers: headers,
+      );
+      return jsonEncode(result.toJson());
+    }
+
+    jsSolveCaptcha(dynamic args) async {
+      final argList = args is List ? args : <dynamic>[];
+      final url = argList.isNotEmpty ? argList[0]?.toString() ?? '' : '';
+      final rawOptions =
+          argList.length > 1 ? argList[1] : const <String, dynamic>{};
+      final options = rawOptions is Map
+          ? rawOptions.map(
+              (key, value) => MapEntry(key.toString(), value),
+            )
+          : <String, dynamic>{};
+
+      final context = Get.context;
+      if (context == null) {
+        MiruLog.e('solveCaptcha requires an active Flutter context');
+        return jsonEncode(<String, dynamic>{
+          'success': false,
+          'cookies': '',
+          'finalUrl': '',
+          'error': 'No active Flutter context',
+        });
+      }
+
+      final title = options['title']?.toString() ?? 'Captcha Verification';
+      final finishUrlKeyword = options['finishUrlKeyword']?.toString();
+      final baseSite = options['baseSite']?.toString() ?? extension.webSite;
+
+      final CaptchaChallengeResult? res =
+          await BrowserWebViewService.instance.solveCaptcha(
+        context,
+        url: url,
+        title: title,
+        finishUrlKeyword: finishUrlKeyword,
+        baseSite: baseSite,
+      );
+
+      if (res == null) {
+        return jsonEncode(<String, dynamic>{
+          'success': false,
+          'cookies': '',
+          'finalUrl': '',
+        });
+      }
+      return jsonEncode(<String, dynamic>{
+        'success': res.success,
+        'cookies': res.cookies,
+        'finalUrl': res.finalUrl,
+      });
+    }
+
     runtime.onMessage('getSetting', (dynamic args) => jsGetMessage(args));
     // 日志
     runtime.onMessage('log', (args) => jsLog(args));
     // 请求
     runtime.onMessage('request', (args) => jsRequest(args));
     runtime.onMessage('openLogin', (args) => jsOpenLogin(args));
+    runtime.onMessage('browserRender', (args) => jsBrowserRender(args));
+    runtime.onMessage('solveCaptcha', (args) => jsSolveCaptcha(args));
     // 设置
     runtime.onMessage('registerSetting', (args) => jsRegisterSetting(args));
     // 清理扩展设置
@@ -313,6 +406,8 @@ class ExtensionService {
       handleDartBridge('registerSetting$className', jsRegisterSetting);
       handleDartBridge('getSetting$className', jsGetMessage);
       handleDartBridge('openLogin', jsOpenLogin);
+      handleDartBridge('browserRender$className', jsBrowserRender);
+      handleDartBridge('solveCaptcha$className', jsSolveCaptcha);
     }
     // 初始化运行扩展
     await _initRunExtension(content);
@@ -469,6 +564,30 @@ class Extension {
   }
   async openLogin(url) {
     return await handlePromise("openLogin", JSON.stringify([url || ""]));
+  }
+  async browserRender(url, options) {
+    options = options || {};
+    options.headers = options.headers || {};
+    const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+    const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+    const message = await handlePromise("browserRender$className", JSON.stringify([targetUrl, options]));
+    try {
+      return JSON.parse(message);
+    } catch (e) {
+      return message;
+    }
+  }
+  async solveCaptcha(url, options) {
+    options = options || {};
+    options.headers = options.headers || {};
+    const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+    const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+    const message = await handlePromise("solveCaptcha$className", JSON.stringify([targetUrl, options]));
+    try {
+      return JSON.parse(message);
+    } catch (e) {
+      return message;
+    }
   }
   async load() {}
 }
@@ -650,6 +769,36 @@ async function stringify(callback) {
             }
             async openLogin(url) {
               return await sendMessage("openLogin", JSON.stringify([url || ""]));
+            }
+            async browserRender(url, options) {
+              options = options || {};
+              options.headers = options.headers || {};
+              const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+              const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+              const res = await sendMessage(
+                "browserRender",
+                JSON.stringify([targetUrl, options])
+              );
+              try {
+                return JSON.parse(res);
+              } catch (e) {
+                return res;
+              }
+            }
+            async solveCaptcha(url, options) {
+              options = options || {};
+              options.headers = options.headers || {};
+              const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+              const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+              const res = await sendMessage(
+                "solveCaptcha",
+                JSON.stringify([targetUrl, options])
+              );
+              try {
+                return JSON.parse(res);
+              } catch (e) {
+                return res;
+              }
             }
             async load() {}
           }
