@@ -6,6 +6,7 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:get/get.dart';
 import 'package:miru_app/models/extension.dart';
 import 'package:miru_app/models/extension_setting.dart';
+import 'package:miru_app/views/dialogs/npm_env_dialog.dart';
 import 'package:miru_app/views/dialogs/network_test_dialog.dart';
 import 'package:miru_app/views/pages/code_edit_page.dart';
 import 'package:miru_app/controllers/extension/extension_settings_controller.dart';
@@ -17,6 +18,7 @@ import 'package:miru_app/utils/i18n.dart';
 import 'package:miru_app/utils/layout.dart';
 import 'package:miru_app/views/widgets/cache_network_image.dart';
 import 'package:miru_app/views/widgets/card_tile.dart';
+import 'package:miru_app/views/widgets/list_title.dart';
 import 'package:miru_app/views/widgets/messenger.dart';
 import 'package:miru_app/views/widgets/platform_widget.dart';
 import 'package:miru_app/views/widgets/progress.dart';
@@ -144,6 +146,38 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
     );
   }
 
+  Widget _buildNpmTile(BuildContext context) {
+    return SettingsTile(
+      isCard: true,
+      icon: const PlatformWidget(
+        androidWidget: Icon(Icons.hub),
+        desktopWidget: Icon(fluent.FluentIcons.package, size: 24),
+      ),
+      title: 'extension-npm.title'.i18n,
+      buildSubtitle: () => 'extension-npm.subtitle'.i18n,
+      trailing: PlatformWidget(
+        androidWidget: TextButton(
+          child: Text('extension-npm.manage'.i18n),
+          onPressed: () => NpmEnvDialog.show(context),
+        ),
+        desktopWidget: fluent.FilledButton(
+          child: Text('extension-npm.manage'.i18n),
+          onPressed: () => NpmEnvDialog.show(context),
+        ),
+      ),
+      onTap: () => NpmEnvDialog.show(context),
+    );
+  }
+
+  List<Widget> _buildNpmSection(BuildContext context) {
+    return [
+      const SizedBox(height: 8),
+      ListTitle(title: 'extension-npm.section'.i18n),
+      const SizedBox(height: 8),
+      _buildNpmTile(context),
+    ];
+  }
+
   Widget _buildAndroid(BuildContext context) {
     return Obx(() {
       if (c.runtime.value == null) {
@@ -256,6 +290,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                 ),
               ),
               _buildNetworkTestTile(extension),
+              ..._buildNpmSection(context),
               ...settingsContent(),
             ]
           ],
@@ -291,6 +326,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                             ),
                           ),
                           _buildNetworkTestTile(extension),
+                          ..._buildNpmSection(context),
                           ...settingsContent(),
                         ],
                       ),
@@ -462,6 +498,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                             },
                           ),
                         ),
+                        ..._buildNpmSection(context),
                         const SizedBox(height: 8),
                         ...settingsContent(),
                         const SizedBox(height: 16),
