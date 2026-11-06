@@ -159,6 +159,16 @@
     "audio": "音轨",
     "getting-streamlink": "正在获取播放链接...",
     "streamlink-error": "获取播放链接失败",
+    "source-info": "视频源信息",
+    "source-url": "视频链接",
+    "source-headers": "请求头",
+    "copied-to-clipboard": "已复制到剪贴板",
+    "view-source": "查看源信息",
+    "error-details": "错误详情",
+    "episode-name": "当前剧集",
+    "episode-url": "扩展剧集链接",
+    "copy": "复制",
+    "copy-error": "复制错误",
     "tooltip": {
       "close": "关闭",
       "subtitle": "字幕",
@@ -182,7 +192,8 @@
         "qualitys": "画质",
         "torrentFiles": "种子文件列表",
         "tracks": "音轨和字幕",
-        "settings": "设置"
+        "settings": "设置",
+        "info": "媒体信息"
       },
       "subtitle": {
         "title": "字幕",

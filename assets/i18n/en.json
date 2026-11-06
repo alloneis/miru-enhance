@@ -181,6 +181,16 @@
     "audio": "Audio",
     "getting-streamlink": "Getting streamlink...",
     "streamlink-error": "Failed to get streamlink",
+    "source-info": "Video Source Info",
+    "source-url": "Video URL",
+    "source-headers": "Request Headers",
+    "copied-to-clipboard": "Copied to clipboard",
+    "view-source": "View Source Info",
+    "error-details": "Error Details",
+    "episode-name": "Current Episode",
+    "episode-url": "Extension Episode URL",
+    "copy": "Copy",
+    "copy-error": "Copy Error",
     "tooltip": {
       "close": "Close",
       "subtitle": "Subtitle",
@@ -203,7 +213,8 @@
         "qualitys": "Qualitys",
         "torrentFiles": "Torrent Files",
         "tracks": "Tracks",
-        "settings": "Settings"
+        "settings": "Settings",
+        "info": "Media Info"
       },
       "subtitle": {
         "title": "Subtitle",

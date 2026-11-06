@@ -154,6 +154,9 @@ class VideoPlayerController extends GetxController {
   // 调用 watch 方法获取到的数据
   ExtensionBangumiWatch? watchData;
   final error = "".obs;
+  final currentSourceUrl = ''.obs;
+  final currentHeaders = <String, String>{}.obs;
+  final detailedError = ''.obs;
   final isGettingWatchData = true.obs;
 
   // 字幕配置
@@ -420,6 +423,8 @@ class VideoPlayerController extends GetxController {
     }
     player.stop();
     isGettingWatchData.value = true;
+    error.value = '';
+    detailedError.value = '';
 
     // 如果剧集已经离线下载完成，则直接播放本地文件
     final taskId = md5
@@ -432,6 +437,9 @@ class VideoPlayerController extends GetxController {
     final localPath =
         VideoDownloadManager.instance.getCompletedLocalPath(taskId);
     if (localPath != null && File(localPath).existsSync()) {
+      currentSourceUrl.value = localPath;
+      currentHeaders.clear();
+      detailedError.value = '';
       await player.open(Media(localPath));
       isGettingWatchData.value = false;
       return;
@@ -439,19 +447,25 @@ class VideoPlayerController extends GetxController {
 
     try {
       await getWatchData();
-    } catch (e) {
+    } catch (e, st) {
       logger.severe(e);
       error.value = e.toString();
+      detailedError.value = '$e\n$st';
       return;
     }
 
     try {
+      error.value = '';
+      currentSourceUrl.value = watchData!.url;
+      currentHeaders.value = watchData!.headers ?? {};
+      detailedError.value = '';
       if (watchData!.type == ExtensionWatchBangumiType.torrent) {
         try {
           await getTorrentMediaFile();
-        } catch (e) {
+        } catch (e, st) {
           logger.severe(e);
           error.value = e.toString();
+          detailedError.value = '$e\n$st';
           return;
         }
 
@@ -502,7 +516,9 @@ class VideoPlayerController extends GetxController {
       await Future.delayed(const Duration(seconds: 3));
       play();
       return;
-    } catch (e) {
+    } catch (e, st) {
+      error.value = e.toString();
+      detailedError.value = '$e\n$st';
       sendMessage(
         Message(
           Text(e.toString()),
@@ -755,6 +771,22 @@ class VideoPlayerController extends GetxController {
     }
     initSidebarTab.value = tab;
     showSidebar.value = true;
+  }
+
+  // 复制当前视频源地址
+  Future<void> copySourceUrl() async {
+    await Clipboard.setData(
+      ClipboardData(text: currentSourceUrl.value),
+    );
+    sendMessage(Message(Text('video.copied-to-clipboard'.i18n)));
+  }
+
+  // 复制详细错误信息
+  Future<void> copyErrorMessage() async {
+    await Clipboard.setData(
+      ClipboardData(text: detailedError.value),
+    );
+    sendMessage(Message(Text('video.copied-to-clipboard'.i18n)));
   }
 
   // 添加本地字幕文件

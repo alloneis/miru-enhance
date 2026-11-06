@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
@@ -15,9 +16,13 @@ enum SidebarTab {
   torrentFiles,
   tracks,
   settings,
+  info,
 }
 
 _sidebarTabToString(SidebarTab tab) {
+  if (tab == SidebarTab.info) {
+    return "video.sidebar.tab.info".i18n;
+  }
   return "video.sidebar.tab.${tab.name}".i18n;
 }
 
@@ -80,30 +85,38 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
       data: fluent.FluentThemeData(
         brightness: Brightness.dark,
       ),
-      child: Container(
-        color: fluent.FluentThemeData.dark().micaBackgroundColor,
-        child: ListView(
-          padding: const EdgeInsets.all(10),
-          children: [
-            Row(
+      child: Obx(
+        () {
+          final showInfo = _c.initSidebarTab.value == SidebarTab.info;
+          return Container(
+            color: fluent.FluentThemeData.dark().micaBackgroundColor,
+            child: ListView(
+              padding: const EdgeInsets.all(10),
               children: [
-                Text(
-                  "common.settings".i18n,
-                  style: fluent.FluentThemeData.dark().typography.bodyLarge,
+                Row(
+                  children: [
+                    Text(
+                      showInfo
+                          ? "video.sidebar.tab.info".i18n
+                          : "common.settings".i18n,
+                      style:
+                          fluent.FluentThemeData.dark().typography.bodyLarge,
+                    ),
+                    const Spacer(),
+                    fluent.IconButton(
+                      onPressed: () {
+                        _c.showSidebar.value = false;
+                      },
+                      icon: const Icon(fluent.FluentIcons.chrome_close),
+                    ),
+                  ],
                 ),
-                const Spacer(),
-                fluent.IconButton(
-                  onPressed: () {
-                    _c.showSidebar.value = false;
-                  },
-                  icon: const Icon(fluent.FluentIcons.chrome_close),
-                ),
+                const SizedBox(height: 20),
+                _tabs[showInfo ? SidebarTab.info : SidebarTab.settings]!,
               ],
             ),
-            const SizedBox(height: 20),
-            _tabs[SidebarTab.settings]!
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -136,6 +149,9 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
           controller: _c,
         ),
         SidebarTab.settings: _SideBarSettings(
+          controller: _c,
+        ),
+        SidebarTab.info: _MediaInfoTab(
           controller: _c,
         ),
       },
@@ -935,6 +951,295 @@ class _TorrentFiles extends StatelessWidget {
             },
           ),
       ],
+    );
+  }
+}
+
+class _MediaInfoTab extends StatelessWidget {
+  const _MediaInfoTab({required this.controller});
+  final VideoPlayerController controller;
+
+  String get _headersText => controller.currentHeaders.entries
+      .map((e) => '${e.key}: ${e.value}')
+      .join('\n');
+
+  Future<void> _copyText(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    controller.sendMessage(Message(Text('video.copied-to-clipboard'.i18n)));
+  }
+
+  Widget _buildSectionMaterial(
+    BuildContext context, {
+    required String label,
+    required String content,
+    VoidCallback? onCopy,
+    bool selectable = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white10,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: selectable
+                ? SelectableText(content.isEmpty ? '-' : content)
+                : Text(content.isEmpty ? '-' : content),
+          ),
+          if (onCopy != null) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: onCopy,
+                icon: const Icon(Icons.copy, size: 16),
+                label: Text('video.copy'.i18n),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorCardMaterial(BuildContext context) {
+    return Card(
+      color: Colors.red.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.error, color: Colors.redAccent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'video.error-details'.i18n,
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(controller.detailedError.value),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: controller.copyErrorMessage,
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: Text('video.copy-error'.i18n),
+                      ),
+                      FilledButton(
+                        onPressed: () {
+                          controller.error.value = '';
+                          controller.play();
+                        },
+                        child: Text('common.retry'.i18n),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAndroid(BuildContext context) {
+    final episode = controller.playList[controller.index.value];
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      children: [
+        _buildSectionMaterial(
+          context,
+          label: 'video.episode-name'.i18n,
+          content: episode.name,
+          onCopy: () => _copyText(episode.name),
+        ),
+        _buildSectionMaterial(
+          context,
+          label: 'video.episode-url'.i18n,
+          content: episode.url,
+          onCopy: () => _copyText(episode.url),
+          selectable: true,
+        ),
+        _buildSectionMaterial(
+          context,
+          label: 'video.source-url'.i18n,
+          content: controller.currentSourceUrl.value,
+          onCopy: controller.copySourceUrl,
+          selectable: true,
+        ),
+        _buildSectionMaterial(
+          context,
+          label: 'video.source-headers'.i18n,
+          content: _headersText,
+          onCopy: () => _copyText(_headersText),
+          selectable: true,
+        ),
+        if (controller.detailedError.value.isNotEmpty)
+          _buildErrorCardMaterial(context),
+      ],
+    );
+  }
+
+  Widget _buildSectionFluent(
+    BuildContext context, {
+    required String label,
+    required String content,
+    VoidCallback? onCopy,
+    bool selectable = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: fluent.FluentTheme.of(context).typography.bodyLarge,
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white10,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: selectable
+                ? SelectableText(content.isEmpty ? '-' : content)
+                : Text(content.isEmpty ? '-' : content),
+          ),
+          if (onCopy != null) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: fluent.Button(
+                onPressed: onCopy,
+                child: Text('video.copy'.i18n),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorCardFluent(BuildContext context) {
+    return fluent.Card(
+      backgroundColor: Colors.red.withValues(alpha: 0.12),
+      borderColor: Colors.redAccent.withValues(alpha: 0.45),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(fluent.FluentIcons.error, color: Colors.redAccent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'video.error-details'.i18n,
+                  style: const TextStyle(
+                    color: Colors.redAccent,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SelectableText(controller.detailedError.value),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    fluent.Button(
+                      onPressed: controller.copyErrorMessage,
+                      child: Text('video.copy-error'.i18n),
+                    ),
+                    fluent.FilledButton(
+                      onPressed: () {
+                        controller.error.value = '';
+                        controller.play();
+                      },
+                      child: Text('common.retry'.i18n),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktop(BuildContext context) {
+    final episode = controller.playList[controller.index.value];
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      children: [
+        _buildSectionFluent(
+          context,
+          label: 'video.episode-name'.i18n,
+          content: episode.name,
+          onCopy: () => _copyText(episode.name),
+        ),
+        _buildSectionFluent(
+          context,
+          label: 'video.episode-url'.i18n,
+          content: episode.url,
+          onCopy: () => _copyText(episode.url),
+          selectable: true,
+        ),
+        _buildSectionFluent(
+          context,
+          label: 'video.source-url'.i18n,
+          content: controller.currentSourceUrl.value,
+          onCopy: controller.copySourceUrl,
+          selectable: true,
+        ),
+        _buildSectionFluent(
+          context,
+          label: 'video.source-headers'.i18n,
+          content: _headersText,
+          onCopy: () => _copyText(_headersText),
+          selectable: true,
+        ),
+        if (controller.detailedError.value.isNotEmpty)
+          _buildErrorCardFluent(context),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(
+      () => PlatformBuildWidget(
+        androidBuilder: (context) => _buildAndroid(context),
+        desktopBuilder: (context) => _buildDesktop(context),
+      ),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -284,51 +285,86 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
               child: Center(
                 child: Obx(() {
                   if (_c.error.value.isNotEmpty) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          "video.streamlink-error".i18n,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            "video.streamlink-error".i18n,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FilledButton(
-                              child: Text('common.error-message'.i18n),
-                              onPressed: () {
-                                showDialog(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: Text('common.error-message'.i18n),
-                                    content: SelectableText(_c.error.value),
-                                    actions: [
-                                      FilledButton(
-                                        child: Text('common.close'.i18n),
-                                        onPressed: () {
-                                          Get.back();
-                                        },
+                          const SizedBox(height: 8),
+                          Text(
+                            _c.error.value,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w300,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              FilledButton.tonal(
+                                child: Text('video.view-source'.i18n),
+                                onPressed: () {
+                                  showDialog(
+                                    context: context,
+                                    builder: (context) =>
+                                        _MobileSourceInfoDialog(
+                                      controller: _c,
+                                    ),
+                                  );
+                                },
+                              ),
+                              FilledButton.tonal(
+                                child: Text('video.error-details'.i18n),
+                                onPressed: () {
+                                  showDialog(
+                                    context: context,
+                                    builder: (context) => AlertDialog(
+                                      title: Text(
+                                        'video.error-details'.i18n,
                                       ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(width: 10),
-                            FilledButton(
-                              child: Text('common.retry'.i18n),
-                              onPressed: () {
-                                _c.error.value = '';
-                                _c.play();
-                              },
-                            ),
-                          ],
-                        )
-                      ],
+                                      content: SelectableText(
+                                        _c.detailedError.value,
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: _c.copyErrorMessage,
+                                          child: Text('video.copy'.i18n),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () {
+                                            Get.back();
+                                          },
+                                          child: Text('common.close'.i18n),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                              FilledButton(
+                                child: Text('common.retry'.i18n),
+                                onPressed: () {
+                                  _c.error.value = '';
+                                  _c.play();
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     );
                   }
                   if (!_c.isGettingWatchData.value) {
@@ -517,6 +553,13 @@ class _Header extends StatelessWidget {
                 ],
               );
             }),
+          ),
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'video.source-info'.i18n,
+            onPressed: () {
+              controller.toggleSideBar(SidebarTab.info);
+            },
           ),
           // DLNA
           IconButton(
@@ -838,6 +881,82 @@ class _SeekBarState extends State<_SeekBar> {
           },
         ),
       ),
+    );
+  }
+}
+
+class _MobileSourceInfoDialog extends StatelessWidget {
+  const _MobileSourceInfoDialog({required this.controller});
+  final VideoPlayerController controller;
+
+  String get _headersText => controller.currentHeaders.entries
+      .map((e) => '${e.key}: ${e.value}')
+      .join('\n');
+
+  Future<void> _copyHeaders() async {
+    await Clipboard.setData(ClipboardData(text: _headersText));
+    controller.sendMessage(Message(Text('video.copied-to-clipboard'.i18n)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('video.source-info'.i18n),
+      content: Obx(
+        () => SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'video.source-url'.i18n,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: controller.copySourceUrl,
+                    child: Text('video.copy'.i18n),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              SelectableText(
+                controller.currentSourceUrl.value.isEmpty
+                    ? '-'
+                    : controller.currentSourceUrl.value,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'video.source-headers'.i18n,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _copyHeaders,
+                    child: Text('video.copy'.i18n),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              SelectableText(_headersText.isEmpty ? '-' : _headersText),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () {
+            Get.back();
+          },
+          child: Text('common.close'.i18n),
+        ),
+      ],
     );
   }
 }

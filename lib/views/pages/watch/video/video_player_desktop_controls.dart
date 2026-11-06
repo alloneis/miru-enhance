@@ -10,6 +10,7 @@ import 'package:miru_app/router/router.dart';
 import 'package:miru_app/utils/i18n.dart';
 import 'package:miru_app/views/widgets/cache_network_image.dart';
 import 'package:miru_app/views/widgets/watch/playlist.dart';
+import 'package:miru_app/views/pages/watch/video/video_player_sidebar.dart';
 import 'package:window_manager/window_manager.dart';
 
 class VideoPlayerDesktopControls extends StatefulWidget {
@@ -125,55 +126,89 @@ class _VideoPlayerDesktopControlsState
                   child: Center(
                     child: Obx(() {
                       if (_c.error.value.isNotEmpty) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'video.streamlink-error'.i18n,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
+                        return ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 600),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'video.streamlink-error'.i18n,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Button(
-                                  child: Text('common.error-message'.i18n),
-                                  onPressed: () {
-                                    showDialog(
-                                      context: context,
-                                      builder: (context) => ContentDialog(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 500,
-                                        ),
-                                        title:
-                                            Text('common.error-message'.i18n),
-                                        content: SelectableText(_c.error.value),
-                                        actions: [
-                                          Button(
-                                            child: Text('common.close'.i18n),
-                                            onPressed: () {
-                                              router.pop();
-                                            },
+                              const SizedBox(height: 10),
+                              Text(
+                                _c.error.value,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w300,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Button(
+                                    child: Text('video.view-source'.i18n),
+                                    onPressed: () {
+                                      showDialog(
+                                        context: context,
+                                        builder: (context) =>
+                                            _SourceInfoDialog(controller: _c),
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Button(
+                                    child: Text('video.error-details'.i18n),
+                                    onPressed: () {
+                                      showDialog(
+                                        context: context,
+                                        builder: (context) => ContentDialog(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 500,
                                           ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
-                                const SizedBox(width: 10),
-                                Button(
-                                  child: Text('common.retry'.i18n),
-                                  onPressed: () {
-                                    _c.error.value = '';
-                                    _c.play();
-                                  },
-                                ),
-                              ],
-                            )
-                          ],
+                                          title: Text(
+                                            'video.error-details'.i18n,
+                                          ),
+                                          content: SelectableText(
+                                            _c.detailedError.value,
+                                          ),
+                                          actions: [
+                                            Button(
+                                              onPressed: _c.copyErrorMessage,
+                                              child: Text('video.copy'.i18n),
+                                            ),
+                                            Button(
+                                              onPressed: () {
+                                                router.pop();
+                                              },
+                                              child: Text(
+                                                'common.close'.i18n,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(width: 10),
+                                  FilledButton(
+                                    child: Text('common.retry'.i18n),
+                                    onPressed: () {
+                                      _c.error.value = '';
+                                      _c.play();
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         );
                       }
                       if (!_c.isGettingWatchData.value) {
@@ -241,6 +276,9 @@ class _VideoPlayerDesktopControlsState
                       child: _Header(
                         title: _c.title,
                         episode: _c.playList[_c.index.value].name,
+                        onInfo: () {
+                          _c.toggleSideBar(SidebarTab.info);
+                        },
                         onClose: () {
                           if (_c.isFullScreen.value) {
                             WindowManager.instance.setFullScreen(false);
@@ -271,10 +309,12 @@ class _Header extends StatefulWidget {
   const _Header({
     required this.title,
     required this.episode,
+    required this.onInfo,
     required this.onClose,
   });
   final String title;
   final String episode;
+  final VoidCallback onInfo;
   final VoidCallback onClose;
 
   @override
@@ -333,6 +373,16 @@ class _HeaderState extends State<_Header> {
                 ),
               ),
             ),
+            Tooltip(
+              message: 'video.source-info'.i18n,
+              child: IconButton(
+                icon: const Icon(
+                  FluentIcons.info,
+                ),
+                onPressed: widget.onInfo,
+              ),
+            ),
+            const SizedBox(width: 10),
             // 置顶
             IconButton(
               icon: Icon(
@@ -1178,6 +1228,83 @@ class _SeekBarState extends State<_SeekBar> {
           ),
         );
       },
+    );
+  }
+}
+
+class _SourceInfoDialog extends StatelessWidget {
+  const _SourceInfoDialog({required this.controller});
+  final VideoPlayerController controller;
+
+  String get _headersText => controller.currentHeaders.entries
+      .map((e) => '${e.key}: ${e.value}')
+      .join('\n');
+
+  Future<void> _copyHeaders() async {
+    await Clipboard.setData(ClipboardData(text: _headersText));
+    controller.sendMessage(Message(Text('video.copied-to-clipboard'.i18n)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ContentDialog(
+      constraints: const BoxConstraints(maxWidth: 560),
+      title: Text('video.source-info'.i18n),
+      content: Obx(
+        () => SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'video.source-url'.i18n,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Button(
+                    onPressed: controller.copySourceUrl,
+                    child: Text('video.copy'.i18n),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              SelectableText(
+                controller.currentSourceUrl.value.isEmpty
+                    ? '-'
+                    : controller.currentSourceUrl.value,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'video.source-headers'.i18n,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Button(
+                    onPressed: _copyHeaders,
+                    child: Text('video.copy'.i18n),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              SelectableText(_headersText.isEmpty ? '-' : _headersText),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        Button(
+          onPressed: () {
+            router.pop();
+          },
+          child: Text('common.close'.i18n),
+        ),
+      ],
     );
   }
 }
