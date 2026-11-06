@@ -275,6 +275,33 @@ class ExtensionService {
       return result;
     }
 
+    Future<String> jsOpenBrowser(dynamic args) async {
+      final pathOrUrl = args is List && args.isNotEmpty
+          ? args[0]?.toString() ?? ''
+          : (args is String ? args : '');
+      String targetUrl;
+      if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+        targetUrl = pathOrUrl;
+      } else if (pathOrUrl.isEmpty) {
+        targetUrl = extension.webSite;
+      } else {
+        targetUrl = extension.webSite + pathOrUrl;
+      }
+
+      final context = Get.context;
+      if (context != null) {
+        await BrowserWebViewService.instance.openBrowser(
+          context,
+          url: targetUrl,
+          title: extension.name,
+          package: extension.package,
+          baseSite: extension.webSite,
+        );
+        return 'opened';
+      }
+      return '';
+    }
+
     jsBrowserRender(dynamic args) async {
       final argList = args is List ? args : <dynamic>[];
       final url = argList.isNotEmpty ? argList[0]?.toString() ?? '' : '';
@@ -370,6 +397,7 @@ class ExtensionService {
     // 请求
     runtime.onMessage('request', (args) => jsRequest(args));
     runtime.onMessage('openLogin', (args) => jsOpenLogin(args));
+    runtime.onMessage('openBrowser', (args) => jsOpenBrowser(args));
     runtime.onMessage('browserRender', (args) => jsBrowserRender(args));
     runtime.onMessage('solveCaptcha', (args) => jsSolveCaptcha(args));
     // 设置
@@ -406,6 +434,7 @@ class ExtensionService {
       handleDartBridge('registerSetting$className', jsRegisterSetting);
       handleDartBridge('getSetting$className', jsGetMessage);
       handleDartBridge('openLogin', jsOpenLogin);
+      handleDartBridge('openBrowser$className', jsOpenBrowser);
       handleDartBridge('browserRender$className', jsBrowserRender);
       handleDartBridge('solveCaptcha$className', jsSolveCaptcha);
     }
@@ -564,6 +593,9 @@ class Extension {
   }
   async openLogin(url) {
     return await handlePromise("openLogin", JSON.stringify([url || ""]));
+  }
+  async openBrowser(url) {
+    return await handlePromise("openBrowser$className", JSON.stringify([url || ""]));
   }
   async browserRender(url, options) {
     options = options || {};
@@ -770,6 +802,9 @@ async function stringify(callback) {
             async openLogin(url) {
               return await sendMessage("openLogin", JSON.stringify([url || ""]));
             }
+            async openBrowser(url) {
+              return await sendMessage("openBrowser", JSON.stringify([url || ""]));
+            }
             async browserRender(url, options) {
               options = options || {};
               options.headers = options.headers || {};
@@ -893,8 +928,18 @@ async function stringify(callback) {
             : 'stringify(()=>${className}Instance.latest($page))'),
       );
 
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(jsResult.stringResult);
+      } catch (e) {
+        MiruLog.w('Failed to parse latest JSON: ${jsResult.stringResult} - $e');
+        return <ExtensionListItem>[];
+      }
+      if (decoded == null || decoded is! List) {
+        return <ExtensionListItem>[];
+      }
       List<ExtensionListItem> result =
-          jsonDecode(jsResult.stringResult).map<ExtensionListItem>((e) {
+          decoded.map<ExtensionListItem>((e) {
         return ExtensionListItem.fromJson(e);
       }).toList();
       for (var element in result) {
@@ -915,8 +960,18 @@ async function stringify(callback) {
             ? '${className}Instance.search("$kw",$page,${filter == null ? null : jsonEncode(filter)})'
             : 'stringify(()=>${className}Instance.search("$kw",$page,${filter == null ? null : jsonEncode(filter)}))'),
       );
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(jsResult.stringResult);
+      } catch (e) {
+        MiruLog.w('Failed to parse search JSON: ${jsResult.stringResult} - $e');
+        return <ExtensionListItem>[];
+      }
+      if (decoded == null || decoded is! List) {
+        return <ExtensionListItem>[];
+      }
       List<ExtensionListItem> result =
-          jsonDecode(jsResult.stringResult).map<ExtensionListItem>((e) {
+          decoded.map<ExtensionListItem>((e) {
         return ExtensionListItem.fromJson(e);
       }).toList();
       for (var element in result) {

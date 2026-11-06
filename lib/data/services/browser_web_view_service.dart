@@ -445,7 +445,10 @@ if (!navigator.languages || navigator.languages.length === 0) {
           },
         ),
       );
-      return completer.future;
+      return completer.future.timeout(
+        const Duration(minutes: 5),
+        onTimeout: () => null,
+      );
     }
     return await Get.to<String>(
       () => AuthWebViewPage(
@@ -455,5 +458,45 @@ if (!navigator.languages || navigator.languages.length === 0) {
         baseSite: baseSite,
       ),
     );
+  }
+
+  Future<bool> openBrowser(
+    BuildContext context, {
+    required String url,
+    String title = 'Browser',
+    String? package,
+    String? baseSite,
+  }) async {
+    if (Platform.isWindows) {
+      final webview = FlutterWindowsWebview();
+      await webview.setUA(MiruStorage.getUASetting());
+      final targetSite = baseSite ?? url;
+      webview.launchWebview(
+        url,
+        WebviewOptions(
+          onNavigation: (navUrl) {
+            webview.getCookies(navUrl).then((cookieMap) async {
+              final cookieStr = cookieMap.entries
+                  .map((e) => '${e.key}=${e.value}')
+                  .join('; ');
+              if (cookieStr.isNotEmpty) {
+                await MiruRequest.setCookie(cookieStr, targetSite);
+              }
+            }).catchError((_) {});
+            return false;
+          },
+        ),
+      );
+      return true;
+    }
+    await Get.to<void>(
+      () => AuthWebViewPage(
+        initialUrl: url,
+        title: title,
+        package: package,
+        baseSite: baseSite,
+      ),
+    );
+    return true;
   }
 }

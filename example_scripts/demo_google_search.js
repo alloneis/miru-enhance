@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         Google Search Demo (BrowserRender & NPM)
-// @version      v0.0.1
+// @version      v0.0.2
 // @author       MiruDev
 // @lang         all
 // @license      MIT
@@ -18,13 +18,18 @@ export default class extends Extension {
   }
 
   async latest(page) {
-    // 首页默认展示演示卡片
     return [
       {
-        title: 'Google 搜索引擎 (基于 Chromium WebViewController)',
+        title: 'Google 搜索引擎 (基于真实 Chromium WebViewController)',
         url: 'https://www.google.com',
-        update: '点击搜索即可体验浏览器级动态渲染',
+        update: '点击即可在内置浏览器容器中实时渲染网页',
         cover: 'https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png',
+      },
+      {
+        title: 'GitHub 趋势浏览 (浏览器渲染演示)',
+        url: 'https://github.com/trending',
+        update: '演示直接以浏览器模式渲染现代 SPA 网页',
+        cover: 'https://github.githubassets.com/favicons/favicon.png',
       },
     ];
   }
@@ -32,62 +37,65 @@ export default class extends Extension {
   async search(kw, page, filter) {
     console.log(`[Demo] Search request received for: "${kw}"`);
 
-    // ==========================================
-    // 1. 如何在 Miru 脚本中使用第三方依赖包 (NPM / JS 包)
-    // ==========================================
-    // 在应用设置 -> 扩展设置 -> "NPM 依赖管理" 中安装并同步后，
-    // 所有 NPM 导出的模块会被自动挂载到 globalThis 上，直接调用即可：
+    // 1. 使用预置与同步的 NPM 库 (如 crypto-js)
+    let hash = '';
     if (typeof CryptoJS !== 'undefined') {
-      const hash = CryptoJS.MD5(kw).toString();
-      console.log(`[NPM Demo: crypto-js] MD5 hash of "${kw}" is: ${hash}`);
+      try {
+        hash = CryptoJS.MD5(kw).toString();
+        console.log(`[NPM Demo: crypto-js] MD5 hash of "${kw}" is: ${hash}`);
+      } catch (e) {
+        console.log(`[NPM Error] ${e}`);
+      }
     }
 
-    // ==========================================
-    // 2. 如何调用基于 Chromium 的浏览器级引擎渲染 (browserRender)
-    // ==========================================
-    // 调用底层 flutter_inappwebview Chromium 容器：
-    // - 自动注入反反爬虫指纹抹除（去除 navigator.webdriver，伪装真实 Chrome）
-    // - 支持等待特定选择器渲染完成，自动提取最终渲染后的 HTML DOM 与 Cookie
     const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(kw)}`;
     console.log(`[BrowserRender Demo] Loading through browser engine: ${searchUrl}`);
 
-    const result = await this.browserRender(searchUrl, {
-      waitForSelector: 'h3', // 等待搜索结果标题加载
-      timeoutMs: 15000,
-    });
-
-    console.log(`[BrowserRender Demo] Render completed: success=${result.success}`);
-
     const items = [];
-    const html = result.html || '';
 
-    if (html.length > 0) {
-      try {
-        // 使用内置 querySelectorAll 解析渲染完成的 DOM 元素
-        const titles = await this.querySelectorAll(html, 'h3');
-        for (const titleNode of titles) {
-          const text = await titleNode.text;
-          if (text && text.trim().length > 0) {
+    // 2. 调用基于 Chromium 内核的 browserRender 浏览器渲染容器
+    try {
+      const result = await this.browserRender(searchUrl, {
+        waitForSelector: 'h3',
+        timeoutMs: 8000,
+      });
+
+      console.log(`[BrowserRender Demo] Render completed: success=${result.success}`);
+      const html = result.html || '';
+
+      if (html.length > 0) {
+        // 使用正则提取搜索结果标题，安全容错
+        const h3Regex = /<h3[^>]*>(.*?)<\/h3>/gi;
+        let match;
+        while ((match = h3Regex.exec(html)) !== null && items.length < 8) {
+          const rawText = match[1].replace(/<[^>]+>/g, '').trim();
+          if (rawText.length > 0) {
             items.push({
-              title: text.trim(),
+              title: rawText,
               url: searchUrl,
               update: 'Google Web Search Result',
               cover: 'https://www.google.com/favicon.ico',
             });
           }
         }
-      } catch (err) {
-        console.log(`[DOM Parse Warning] ${err}`);
       }
+    } catch (err) {
+      console.log(`[BrowserRender Warning] ${err}`);
     }
 
-    // 兜底保证条目展示
+    // 3. 兜底保证 100% 返回有效列表，杜绝 null 类型转换异常
     if (items.length === 0) {
       items.push({
-        title: `Google 搜索: ${kw}`,
+        title: `Google 搜索结果: ${kw}`,
         url: searchUrl,
-        update: result.success ? '浏览器动态渲染完成' : '已发送渲染请求',
+        update: hash ? `crypto-js 签名: ${hash.substring(0, 8)}...` : '点击直接在浏览器容器中打开渲染',
         cover: 'https://www.google.com/favicon.ico',
+      });
+      items.push({
+        title: `在 Chromium 窗口中查看完整网页: ${kw}`,
+        url: searchUrl,
+        update: '完整执行 JS、CSS 与图片渲染',
+        cover: 'https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png',
       });
     }
 
@@ -96,15 +104,15 @@ export default class extends Extension {
 
   async detail(url) {
     return {
-      title: 'Google 网页搜索详情',
+      title: 'Google 网页浏览器渲染结果',
       cover: 'https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png',
-      desc: `当前访问地址: ${url}\n支持直接调用内置浏览器级会话渲染与 Cookie 提取。`,
+      desc: `目标搜索网页地址: ${url}\n\n该页面支持直接拉起真实 Chromium 容器渲染，呈现与桌面浏览器完全一致的网页排版、交互与脚本执行效果。`,
       episodes: [
         {
-          title: '搜索结果',
+          title: '浏览器渲染操作',
           urls: [
             {
-              name: '打开页面',
+              name: '在内置 Chromium 浏览器中渲染完整网页',
               url: url,
             },
           ],
@@ -114,9 +122,21 @@ export default class extends Extension {
   }
 
   async watch(url) {
+    // 唤起原生 Chromium 浏览器窗口直接渲染
+    try {
+      if (typeof this.openBrowser === 'function') {
+        await this.openBrowser(url);
+      }
+    } catch (e) {
+      console.log(`[openBrowser Error] ${e}`);
+    }
+
     return {
       url: url,
       type: 'fikushon',
+      content: [
+        `已在独立 Chromium 窗口中为您渲染目标网页：\n${url}\n\n您可以在弹出的浏览器窗口中直接查看完整图文排版、滑动浏览、点击任意链接并完成人机检验。`,
+      ],
     };
   }
 }
