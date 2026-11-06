@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         Browser Live Web Demo (Chromium WebViewController)
-// @version      v0.1.2
+// @version      v0.1.3
 // @author       MiruDev
 // @lang         all
 // @license      MIT
@@ -114,20 +114,31 @@ export default class extends Extension {
   }
 
   async watch(targetUrl) {
-    const isPopupBuiltin = targetUrl.endsWith('#popup_builtin');
-    const isPopupExternal = targetUrl.endsWith('#popup_external');
-    const realUrl = targetUrl.replace('#popup_builtin', '').replace('#popup_external', '');
+    // 通过 URL 片段标记区分三种“选集”行为，并兼容带查询参数的地址。
+    const hashIndex = targetUrl.lastIndexOf('#');
+    const marker = hashIndex >= 0 ? targetUrl.substring(hashIndex + 1) : '';
+    const isPopupBuiltin = marker === 'popup_builtin';
+    const isPopupExternal = marker === 'popup_external';
+    const realUrl = hashIndex >= 0 ? targetUrl.substring(0, hashIndex) : targetUrl;
 
     console.log(`[BrowserLiveDemo] watch called for: ${realUrl}`);
 
     // 若用户点击了呼起内置窗口或外部浏览器
-    if (isPopupBuiltin) {
-      if (typeof this.openBrowser === 'function') {
-        await this.openBrowser(realUrl, { external: false });
-      }
-    } else if (isPopupExternal) {
-      if (typeof this.openBrowser === 'function') {
-        await this.openBrowser(realUrl, { external: true });
+    let launchStatus = '';
+    if (isPopupBuiltin || isPopupExternal) {
+      const external = isPopupExternal;
+      try {
+        if (typeof this.openBrowser === 'function') {
+          const result = await this.openBrowser(realUrl, { external });
+          launchStatus = result === 'opened' ? 'opened' : 'failed';
+        } else {
+          launchStatus = 'unavailable';
+        }
+      } catch (launchErr) {
+        console.log(
+          `[BrowserLiveDemo] openBrowser(${external ? 'external' : 'builtin'}) error: ${launchErr}`,
+        );
+        launchStatus = 'failed';
       }
     }
 
@@ -135,6 +146,19 @@ export default class extends Extension {
     const contentList = [];
     contentList.push(`【真实网络抓取就绪】目标网址: ${realUrl}`);
     contentList.push(`请求时间: ${new Date().toLocaleString()}`);
+    if (launchStatus === 'opened') {
+      contentList.push(
+        isPopupExternal
+          ? '🌐 已唤起外部系统浏览器 (Telegram 模式)'
+          : '🪟 已打开内置 Chromium 窗口',
+      );
+    } else if (launchStatus === 'failed') {
+      contentList.push(
+        isPopupExternal
+          ? '⚠️ 外部浏览器唤起失败，请检查 Chrome 安装路径'
+          : '⚠️ 内置 Chromium 窗口打开失败',
+      );
+    }
 
     try {
       console.log(`[BrowserLiveDemo] Making real HTTP request to: ${realUrl}`);

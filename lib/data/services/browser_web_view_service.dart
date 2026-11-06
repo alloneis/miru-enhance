@@ -354,7 +354,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
   }
 
   Future<CaptchaChallengeResult?> solveCaptcha(
-    BuildContext context, {
+    BuildContext? context, {
     required String url,
     String title = 'Captcha Verification',
     String? finishUrlKeyword,
@@ -405,6 +405,9 @@ if (!navigator.languages || navigator.languages.length === 0) {
         ),
       );
       return completer.future;
+    }
+    if (context == null) {
+      return null;
     }
     return CaptchaChallengeDialog.show(
       context,
@@ -462,7 +465,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
   }
 
   Future<bool> openBrowser(
-    BuildContext context, {
+    BuildContext? context, {
     required String url,
     String title = 'Browser',
     String? package,

@@ -299,19 +299,15 @@ class ExtensionService {
         targetUrl = extension.webSite + targetUrl;
       }
 
-      final context = Get.context;
-      if (context != null) {
-        await BrowserWebViewService.instance.openBrowser(
-          context,
-          url: targetUrl,
-          title: extension.name,
-          package: extension.package,
-          baseSite: extension.webSite,
-          external: isExternal,
-        );
-        return 'opened';
-      }
-      return '';
+      final opened = await BrowserWebViewService.instance.openBrowser(
+        Get.context,
+        url: targetUrl,
+        title: extension.name,
+        package: extension.package,
+        baseSite: extension.webSite,
+        external: isExternal,
+      );
+      return opened ? 'opened' : '';
     }
 
     jsBrowserRender(dynamic args) async {
@@ -366,7 +362,7 @@ class ExtensionService {
           : <String, dynamic>{};
 
       final context = Get.context;
-      if (context == null) {
+      if (context == null && !Platform.isWindows) {
         MiruLog.e('solveCaptcha requires an active Flutter context');
         return jsonEncode(<String, dynamic>{
           'success': false,
