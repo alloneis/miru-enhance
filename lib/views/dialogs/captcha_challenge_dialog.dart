@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:miru_app/data/services/browser_web_view_service.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_storage.dart';
 import 'package:miru_app/utils/request.dart';
@@ -39,6 +42,15 @@ class CaptchaChallengeDialog extends StatefulWidget {
     String? finishUrlKeyword,
     String? baseSite,
   }) {
+    if (Platform.isWindows) {
+      return BrowserWebViewService.instance.solveCaptcha(
+        context,
+        url: challengeUrl,
+        title: title,
+        finishUrlKeyword: finishUrlKeyword,
+        baseSite: baseSite,
+      );
+    }
     return showDialog<CaptchaChallengeResult>(
       context: context,
       barrierDismissible: false,

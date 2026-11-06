@@ -1,8 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:miru_app/data/services/browser_web_view_service.dart';
 import 'package:miru_app/models/extension.dart';
 import 'package:miru_app/utils/extension.dart';
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+  });
+
   test('Demo extension script metadata parsing test', () {
     const demoScript = '''
 // ==MiruExtension==
@@ -30,4 +35,12 @@ export default class extends Extension {
     expect(ext.type, ExtensionType.fikushon);
     expect(ext.webSite, 'https://www.google.com');
   });
+
+  test('BrowserWebViewService renderPage does not throw InAppWebViewPlatform assertion', () async {
+    // Empty url test
+    final emptyResult = await BrowserWebViewService.instance.renderPage('');
+    expect(emptyResult.success, false);
+    expect(emptyResult.error, 'Browser render URL is empty');
+  });
 }
+

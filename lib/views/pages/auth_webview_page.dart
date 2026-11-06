@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_storage.dart';
@@ -29,8 +32,59 @@ class _AuthWebViewPageState extends State<AuthWebViewPage> {
   InAppWebViewController? webViewController;
   late String currentUrl = widget.initialUrl;
   double progress = 0;
+  FlutterWindowsWebview? windowsWebview;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isWindows) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final webview = FlutterWindowsWebview();
+        windowsWebview = webview;
+        await webview.setUA(MiruStorage.getUASetting());
+        webview.launchWebview(
+          widget.initialUrl,
+          WebviewOptions(
+            onNavigation: (url) {
+              if (mounted) {
+                setState(() {
+                  currentUrl = url;
+                });
+              }
+              webview.getCookies(url).then((cookieMap) async {
+                final cookieStr = cookieMap.entries
+                    .map((e) => '${e.key}=${e.value}')
+                    .join('; ');
+                if (cookieStr.isNotEmpty) {
+                  final target = widget.baseSite ?? url;
+                  await MiruRequest.setCookie(cookieStr, target);
+                  widget.onCookiesSaved?.call(cookieStr);
+                }
+              }).catchError((_) {});
+              return false;
+            },
+          ),
+        );
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    windowsWebview?.close();
+    super.dispose();
+  }
 
   Future<String> extractCookies() async {
+    if (Platform.isWindows) {
+      if (windowsWebview != null) {
+        try {
+          final cookieMap = await windowsWebview!.getCookies(currentUrl);
+          return cookieMap.entries.map((e) => '${e.key}=${e.value}').join('; ');
+        } catch (_) {}
+      }
+      return await MiruRequest.getCookie(currentUrl);
+    }
     final cookies = await CookieManager.instance().getCookies(
       url: WebUri(currentUrl),
     );
@@ -102,40 +156,71 @@ class _AuthWebViewPageState extends State<AuthWebViewPage> {
               value: progress,
             ),
           Expanded(
-            child: InAppWebView(
-              initialUrlRequest: URLRequest(
-                url: WebUri(widget.initialUrl),
-              ),
-              initialSettings: InAppWebViewSettings(
-                userAgent: MiruStorage.getUASetting(),
-                javaScriptEnabled: true,
-                cacheEnabled: true,
-                thirdPartyCookiesEnabled: true,
-              ),
-              onWebViewCreated: (controller) {
-                webViewController = controller;
-              },
-              onProgressChanged: (controller, progress) {
-                setState(() {
-                  this.progress = progress / 100;
-                });
-              },
-              onLoadStop: (controller, url) async {
-                if (url != null) {
-                  setState(() {
-                    currentUrl = url.toString();
-                  });
-                }
-                await extractCookies();
-              },
-              onUpdateVisitedHistory: (controller, url, isReload) {
-                if (url != null) {
-                  setState(() {
-                    currentUrl = url.toString();
-                  });
-                }
-              },
-            ),
+            child: Platform.isWindows
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.open_in_browser, size: 56, color: Colors.blueAccent),
+                          const SizedBox(height: 16),
+                          const Text(
+                            '已在独立 WebView2 窗口打开目标登录页面',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            currentUrl,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.grey),
+                          ),
+                          const SizedBox(height: 24),
+                          FilledButton.icon(
+                            icon: const Icon(Icons.check),
+                            label: const Text('完成登录并保存 Cookie'),
+                            onPressed: saveAndComplete,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : InAppWebView(
+                    initialUrlRequest: URLRequest(
+                      url: WebUri(widget.initialUrl),
+                    ),
+                    initialSettings: InAppWebViewSettings(
+                      userAgent: MiruStorage.getUASetting(),
+                      javaScriptEnabled: true,
+                      cacheEnabled: true,
+                      thirdPartyCookiesEnabled: true,
+                    ),
+                    onWebViewCreated: (controller) {
+                      webViewController = controller;
+                    },
+                    onProgressChanged: (controller, progress) {
+                      setState(() {
+                        this.progress = progress / 100;
+                      });
+                    },
+                    onLoadStop: (controller, url) async {
+                      if (url != null) {
+                        setState(() {
+                          currentUrl = url.toString();
+                        });
+                      }
+                      await extractCookies();
+                    },
+                    onUpdateVisitedHistory: (controller, url, isReload) {
+                      if (url != null) {
+                        setState(() {
+                          currentUrl = url.toString();
+                        });
+                      }
+                    },
+                  ),
           ),
         ],
       ),

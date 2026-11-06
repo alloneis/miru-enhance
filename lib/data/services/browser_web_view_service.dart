@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_storage.dart';
@@ -70,6 +73,16 @@ if (!navigator.languages || navigator.languages.length === 0) {
         cookies: '',
         currentUrl: url,
         error: 'Browser render URL is empty',
+      );
+    }
+
+    if (Platform.isWindows || InAppWebViewPlatform.instance == null) {
+      return _renderPageWindows(
+        url,
+        timeout: timeout,
+        waitForSelector: waitForSelector,
+        evaluateJs: evaluateJs,
+        headers: headers,
       );
     }
 
@@ -259,6 +272,78 @@ if (!navigator.languages || navigator.languages.length === 0) {
     );
   }
 
+  Future<BrowserRenderResult> _renderPageWindows(
+    String url, {
+    Duration timeout = const Duration(seconds: 15),
+    String? waitForSelector,
+    String? evaluateJs,
+    Map<String, String>? headers,
+  }) async {
+    try {
+      final defaultUa = MiruStorage.getUASetting();
+      final reqHeaders = <String, dynamic>{
+        'User-Agent': defaultUa,
+        'Accept':
+            'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        'Sec-Ch-Ua':
+            '"Not A(Brand";v="99", "Chromium";v="120", "Google Chrome";v="120"',
+        'Sec-Ch-Ua-Mobile': '?0',
+        'Sec-Ch-Ua-Platform': '"Windows"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Sec-Fetch-User': '?1',
+        'Upgrade-Insecure-Requests': '1',
+      };
+      if (headers != null) {
+        reqHeaders.addAll(headers);
+      }
+
+      final existingCookies = await MiruRequest.getCookie(url);
+      if (existingCookies.isNotEmpty) {
+        reqHeaders['Cookie'] = existingCookies;
+      }
+
+      final res = await dio.get<String>(
+        url,
+        options: Options(
+          headers: reqHeaders,
+          responseType: ResponseType.plain,
+          sendTimeout: timeout,
+          receiveTimeout: timeout,
+        ),
+      );
+
+      final cookies = await MiruRequest.getCookie(url);
+      return BrowserRenderResult(
+        success: true,
+        html: res.data ?? '',
+        cookies: cookies,
+        currentUrl: res.realUri.toString(),
+      );
+    } on DioException catch (e) {
+      MiruLog.e('Browser render Windows request failed for $url: $e');
+      final cookies = await MiruRequest.getCookie(url);
+      return BrowserRenderResult(
+        success: false,
+        html: e.response?.data?.toString() ?? '',
+        cookies: cookies,
+        currentUrl: e.requestOptions.uri.toString(),
+        error: e.message ?? e.toString(),
+      );
+    } catch (e) {
+      MiruLog.e('Browser render Windows error for $url: $e');
+      return BrowserRenderResult(
+        success: false,
+        html: '',
+        cookies: '',
+        currentUrl: url,
+        error: e.toString(),
+      );
+    }
+  }
+
   Future<void> _safeDispose(HeadlessInAppWebView headlessWebView) async {
     try {
       await headlessWebView.dispose();
@@ -273,7 +358,53 @@ if (!navigator.languages || navigator.languages.length === 0) {
     String title = 'Captcha Verification',
     String? finishUrlKeyword,
     String? baseSite,
-  }) {
+  }) async {
+    if (Platform.isWindows) {
+      final completer = Completer<CaptchaChallengeResult?>();
+      final webview = FlutterWindowsWebview();
+      await webview.setUA(MiruStorage.getUASetting());
+      final targetSite = baseSite ?? url;
+      webview.launchWebview(
+        url,
+        WebviewOptions(
+          onNavigation: (navUrl) {
+            if (finishUrlKeyword == null ||
+                finishUrlKeyword.isEmpty ||
+                navUrl.contains(finishUrlKeyword)) {
+              webview.getCookies(url).then((cookieMap) async {
+                final cookieStr = cookieMap.entries
+                    .map((e) => '${e.key}=${e.value}')
+                    .join('; ');
+                if (cookieStr.isNotEmpty) {
+                  await MiruRequest.setCookie(cookieStr, targetSite);
+                }
+                if (!completer.isCompleted) {
+                  completer.complete(
+                    CaptchaChallengeResult(
+                      success: true,
+                      cookies: cookieStr,
+                      finalUrl: navUrl,
+                    ),
+                  );
+                }
+              }).catchError((_) {
+                if (!completer.isCompleted) {
+                  completer.complete(
+                    CaptchaChallengeResult(
+                      success: true,
+                      cookies: '',
+                      finalUrl: navUrl,
+                    ),
+                  );
+                }
+              });
+            }
+            return false;
+          },
+        ),
+      );
+      return completer.future;
+    }
     return CaptchaChallengeDialog.show(
       context,
       challengeUrl: url,
@@ -290,6 +421,32 @@ if (!navigator.languages || navigator.languages.length === 0) {
     String? package,
     String? baseSite,
   }) async {
+    if (Platform.isWindows) {
+      final completer = Completer<String?>();
+      final webview = FlutterWindowsWebview();
+      await webview.setUA(MiruStorage.getUASetting());
+      final targetSite = baseSite ?? url;
+      webview.launchWebview(
+        url,
+        WebviewOptions(
+          onNavigation: (navUrl) {
+            webview.getCookies(url).then((cookieMap) async {
+              final cookieStr = cookieMap.entries
+                  .map((e) => '${e.key}=${e.value}')
+                  .join('; ');
+              if (cookieStr.isNotEmpty) {
+                await MiruRequest.setCookie(cookieStr, targetSite);
+                if (!completer.isCompleted) {
+                  completer.complete(cookieStr);
+                }
+              }
+            }).catchError((_) {});
+            return false;
+          },
+        ),
+      );
+      return completer.future;
+    }
     return await Get.to<String>(
       () => AuthWebViewPage(
         initialUrl: url,
