@@ -276,15 +276,21 @@ class ExtensionService {
     }
 
     Future<String> jsOpenBrowser(dynamic args) async {
+      dynamic parsed = args;
+      if (args is String) {
+        try {
+          parsed = jsonDecode(args);
+        } catch (_) {}
+      }
       String targetUrl = '';
       bool isExternal = false;
-      if (args is List && args.isNotEmpty) {
-        targetUrl = args[0]?.toString() ?? '';
-        if (args.length > 1 && args[1] is Map) {
-          isExternal = (args[1] as Map)['external'] == true;
+      if (parsed is List && parsed.isNotEmpty) {
+        targetUrl = parsed[0]?.toString() ?? '';
+        if (parsed.length > 1 && parsed[1] is Map) {
+          isExternal = (parsed[1] as Map)['external'] == true;
         }
-      } else if (args is String) {
-        targetUrl = args;
+      } else if (parsed is String) {
+        targetUrl = parsed;
       }
       if (targetUrl.isEmpty) {
         targetUrl = extension.webSite;

@@ -470,6 +470,28 @@ if (!navigator.languages || navigator.languages.length === 0) {
     bool external = false,
   }) async {
     if (external) {
+      if (Platform.isWindows) {
+        const chromePath =
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        if (File(chromePath).existsSync()) {
+          try {
+            await Process.start(chromePath, [url]);
+            return true;
+          } catch (e) {
+            MiruLog.e('Failed to launch Chrome for $url: $e');
+          }
+        }
+        try {
+          await Process.start(
+            'cmd',
+            ['/c', 'start', '', url],
+            runInShell: true,
+          );
+          return true;
+        } catch (e) {
+          MiruLog.e('Failed to launch default browser for $url: $e');
+        }
+      }
       final uri = Uri.tryParse(url);
       if (uri != null) {
         return await launchUrl(uri, mode: LaunchMode.externalApplication);

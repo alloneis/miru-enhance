@@ -21,6 +21,7 @@ import 'package:miru_app/data/services/extension_service.dart';
 import 'package:miru_app/utils/external_player.dart';
 import 'package:miru_app/utils/i18n.dart';
 import 'package:miru_app/utils/miru_storage.dart';
+import 'package:miru_app/utils/request.dart';
 import 'package:miru_app/views/widgets/messenger.dart';
 
 class DetailPageController extends GetxController {
@@ -80,25 +81,28 @@ class DetailPageController extends GetxController {
         onPressed: () async {
           final webview = FlutterWindowsWebview();
           await webview.setUA(MiruStorage.getUASetting());
+          final targetUrl = (url.startsWith('http://') ||
+                  url.startsWith('https://'))
+              ? url
+              : extension!.webSite + url;
           webview.launchWebview(
-            extension!.webSite + url,
+            targetUrl,
             WebviewOptions(
-              onNavigation: (url) {
-                if (Uri.parse(url).host != Uri.parse(extension!.webSite).host) {
+              onNavigation: (navUrl) {
+                final targetUri = Uri.tryParse(targetUrl);
+                final navUri = Uri.tryParse(navUrl);
+                if (targetUri != null &&
+                    navUri != null &&
+                    navUri.host != targetUri.host) {
                   return false;
                 }
-                webview.getCookies(url).then((value) async {
-                  if (value.containsKey("cf_clearance")) {
-                    debugPrint("验证通过");
-                  }
-                  runtime.value!.setCookie(
-                    value.entries
-                        .map((e) => '${e.key}=${e.value}')
-                        .toList()
-                        .join(';'),
-                  );
+                webview.getCookies(navUrl).then((value) {
+                  var cookies = '';
+                  value.forEach((key, value) {
+                    cookies += '$key=$value;';
+                  });
+                  MiruRequest.setCookie(cookies, targetUrl);
                 });
-
                 return false;
               },
             ),
