@@ -13,6 +13,7 @@ import 'package:miru_app/utils/miru_storage.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:miru_app/views/dialogs/captcha_challenge_dialog.dart';
 import 'package:miru_app/views/pages/auth_webview_page.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class BrowserRenderResult {
   final bool success;
@@ -466,7 +467,15 @@ if (!navigator.languages || navigator.languages.length === 0) {
     String title = 'Browser',
     String? package,
     String? baseSite,
+    bool external = false,
   }) async {
+    if (external) {
+      final uri = Uri.tryParse(url);
+      if (uri != null) {
+        return await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+      return false;
+    }
     if (Platform.isWindows) {
       final webview = FlutterWindowsWebview();
       await webview.setUA(MiruStorage.getUASetting());

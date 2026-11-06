@@ -276,16 +276,21 @@ class ExtensionService {
     }
 
     Future<String> jsOpenBrowser(dynamic args) async {
-      final pathOrUrl = args is List && args.isNotEmpty
-          ? args[0]?.toString() ?? ''
-          : (args is String ? args : '');
-      String targetUrl;
-      if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
-        targetUrl = pathOrUrl;
-      } else if (pathOrUrl.isEmpty) {
+      String targetUrl = '';
+      bool isExternal = false;
+      if (args is List && args.isNotEmpty) {
+        targetUrl = args[0]?.toString() ?? '';
+        if (args.length > 1 && args[1] is Map) {
+          isExternal = (args[1] as Map)['external'] == true;
+        }
+      } else if (args is String) {
+        targetUrl = args;
+      }
+      if (targetUrl.isEmpty) {
         targetUrl = extension.webSite;
-      } else {
-        targetUrl = extension.webSite + pathOrUrl;
+      } else if (!targetUrl.startsWith('http://') &&
+          !targetUrl.startsWith('https://')) {
+        targetUrl = extension.webSite + targetUrl;
       }
 
       final context = Get.context;
@@ -296,6 +301,7 @@ class ExtensionService {
           title: extension.name,
           package: extension.package,
           baseSite: extension.webSite,
+          external: isExternal,
         );
         return 'opened';
       }
@@ -594,8 +600,9 @@ class Extension {
   async openLogin(url) {
     return await handlePromise("openLogin", JSON.stringify([url || ""]));
   }
-  async openBrowser(url) {
-    return await handlePromise("openBrowser$className", JSON.stringify([url || ""]));
+  async openBrowser(url, options) {
+    options = options || {};
+    return await handlePromise("openBrowser$className", JSON.stringify([url || "", options]));
   }
   async browserRender(url, options) {
     options = options || {};
@@ -802,8 +809,9 @@ async function stringify(callback) {
             async openLogin(url) {
               return await sendMessage("openLogin", JSON.stringify([url || ""]));
             }
-            async openBrowser(url) {
-              return await sendMessage("openBrowser", JSON.stringify([url || ""]));
+            async openBrowser(url, options) {
+              options = options || {};
+              return await sendMessage("openBrowser", JSON.stringify([url || "", options]));
             }
             async browserRender(url, options) {
               options = options || {};
@@ -1015,8 +1023,20 @@ async function stringify(callback) {
             ? '${className}Instance.detail("$url")'
             : 'stringify(()=>${className}Instance.detail("$url"))'),
       );
-      final result =
-          ExtensionDetail.fromJson(jsonDecode(jsResult.stringResult));
+      dynamic data;
+      try {
+        data = jsonDecode(jsResult.stringResult);
+      } catch (e) {
+        MiruLog.w('Failed to parse detail JSON: ${jsResult.stringResult} - $e');
+        data = <String, dynamic>{};
+      }
+      final map = data is Map
+          ? Map<String, dynamic>.from(data)
+          : <String, dynamic>{};
+      map['title'] ??= extension.name;
+      map['desc'] ??= '';
+      map['episodes'] ??= <dynamic>[];
+      final result = ExtensionDetail.fromJson(map);
       result.headers ??= await _defaultHeaders;
       return result;
     });
@@ -1029,19 +1049,40 @@ async function stringify(callback) {
             ? '${className}Instance.watch("$url")'
             : 'stringify(()=>${className}Instance.watch("$url"))'),
       );
-      final data = jsonDecode(jsResult.stringResult);
+      dynamic data;
+      try {
+        data = jsonDecode(jsResult.stringResult);
+      } catch (e) {
+        MiruLog.w('Failed to parse watch JSON: ${jsResult.stringResult} - $e');
+        data = <String, dynamic>{};
+      }
+      final map = data is Map
+          ? Map<String, dynamic>.from(data)
+          : <String, dynamic>{};
 
       switch (extension.type) {
         case ExtensionType.bangumi:
-          final result = ExtensionBangumiWatch.fromJson(data);
+          map['type'] ??= 'hls';
+          map['url'] ??= url;
+          final result = ExtensionBangumiWatch.fromJson(map);
           result.headers ??= await _defaultHeaders;
           return result;
         case ExtensionType.manga:
-          final result = ExtensionMangaWatch.fromJson(data);
+          map['urls'] ??= <dynamic>[];
+          final result = ExtensionMangaWatch.fromJson(map);
           result.headers ??= await _defaultHeaders;
           return result;
         default:
-          final result = ExtensionFikushonWatch.fromJson(data);
+          map['title'] ??= extension.name;
+          var content = map['content'];
+          if (content == null) {
+            map['content'] = <String>[];
+          } else if (content is! List) {
+            map['content'] = [content.toString()];
+          } else {
+            map['content'] = content.map((e) => e?.toString() ?? '').toList();
+          }
+          final result = ExtensionFikushonWatch.fromJson(map);
           result.headers ??= await _defaultHeaders;
           return result;
       }

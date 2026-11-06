@@ -132,6 +132,7 @@ export default class extends Extension {
     }
 
     return {
+      title: 'Google 搜索结果',
       url: url,
       type: 'fikushon',
       content: [
