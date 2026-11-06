@@ -13,6 +13,7 @@ import 'package:miru_app/utils/request.dart';
 import 'package:miru_app/views/dialogs/bt_dialog.dart';
 import 'package:miru_app/controllers/extension/extension_repo_controller.dart';
 import 'package:miru_app/controllers/settings_controller.dart';
+import 'package:miru_app/views/pages/download/download_page.dart';
 import 'package:miru_app/views/pages/tracking/anilist_tracking_page.dart';
 import 'package:miru_app/views/widgets/settings/settings_expander_tile.dart';
 import 'package:miru_app/views/widgets/settings/settings_input_tile.dart';
@@ -54,6 +55,24 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 16),
       ],
+      // 下载管理
+      SettingsTile(
+        isCard: true,
+        icon: const PlatformWidget(
+          androidWidget: Icon(Icons.download),
+          desktopWidget: Icon(fluent.FluentIcons.download, size: 24),
+        ),
+        title: 'common.download-manager'.i18n,
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () {
+          if (Platform.isAndroid) {
+            Get.to(() => const DownloadPage());
+          } else {
+            router.push('/download');
+          }
+        },
+      ),
+      const SizedBox(height: 10),
       // 常规设置
       SettingsExpanderTile(
         icon: fluent.FluentIcons.developer_tools,

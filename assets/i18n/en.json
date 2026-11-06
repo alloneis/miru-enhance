@@ -51,7 +51,27 @@
     "export": "Export",
     "off": "Off",
     "error-message": "Error message",
-    "disconnect": "Disconnect"
+    "disconnect": "Disconnect",
+    "download-manager": "Download Manager"
+  },
+  "download": {
+    "open-folder": "Open Folder",
+    "clear-completed": "Clear Completed",
+    "empty": "No offline downloads",
+    "tab-all": "All",
+    "tab-downloading": "Downloading",
+    "tab-completed": "Completed",
+    "delete-confirm": "Are you sure you want to delete this resource?",
+    "usage": "Disk usage: {size}",
+    "play": "Play",
+    "pause": "Pause",
+    "resume": "Resume",
+    "file-missing": "Local file does not exist",
+    "status-pending": "Pending",
+    "status-downloading": "Downloading",
+    "status-paused": "Paused",
+    "status-completed": "Completed",
+    "status-failed": "Failed"
   },
   "home": {
     "continue-watching": "Continue",

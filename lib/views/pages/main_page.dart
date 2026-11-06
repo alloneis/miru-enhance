@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:miru_app/views/pages/extension/extension_page.dart';
+import 'package:miru_app/views/pages/download/download_page.dart';
 import 'package:miru_app/views/pages/home_page.dart';
 import 'package:miru_app/controllers/main_controller.dart';
 import 'package:miru_app/views/pages/search/search_page.dart';
@@ -114,6 +115,14 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
             body: const ExtensionPage(),
             onTap: () {
               router.go('/extension_repo');
+            },
+          ),
+          fluent.PaneItem(
+            icon: const Icon(fluent.FluentIcons.download),
+            title: Text('common.download-manager'.i18n),
+            body: const DownloadPage(),
+            onTap: () {
+              router.go('/download');
             },
           ),
           fluent.PaneItem(

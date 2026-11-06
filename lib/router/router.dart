@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:miru_app/data/providers/anilist_provider.dart';
 import 'package:miru_app/models/index.dart';
+import 'package:miru_app/views/pages/download/download_page.dart';
 import 'package:miru_app/views/pages/detail_page.dart';
 import 'package:miru_app/views/pages/extension/extension_page.dart';
 import 'package:miru_app/views/pages/extension/extension_repo_page.dart';
@@ -59,6 +60,10 @@ final router = GoRouter(
         GoRoute(
           path: '/search',
           builder: (context, state) => _animation(const SearchPage()),
+        ),
+        GoRoute(
+          path: '/download',
+          builder: (context, state) => _animation(const DownloadPage()),
         ),
         GoRoute(
           path: '/search_extension',

@@ -33,7 +33,27 @@
     "export": "导出",
     "off": "关闭",
     "error-message": "错误信息",
-    "disconnect": "断开连接"
+    "disconnect": "断开连接",
+    "download-manager": "下载管理"
+  },
+  "download": {
+    "open-folder": "打开文件夹",
+    "clear-completed": "清除已完成",
+    "empty": "暂无离线下载",
+    "tab-all": "全部",
+    "tab-downloading": "下载中",
+    "tab-completed": "已完成",
+    "delete-confirm": "确定要删除此资源吗？",
+    "usage": "磁盘占用：{size}",
+    "play": "播放",
+    "pause": "暂停",
+    "resume": "继续",
+    "file-missing": "本地文件不存在",
+    "status-pending": "等待中",
+    "status-downloading": "下载中",
+    "status-paused": "已暂停",
+    "status-completed": "已完成",
+    "status-failed": "失败"
   },
   "home": {
     "continue-watching": "继续观看",

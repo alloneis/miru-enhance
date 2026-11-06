@@ -138,6 +138,10 @@ class VideoPlayerController extends GetxController {
   // 是否已经自动跳转到上次播放进度
   bool _isAutoSeekPosition = false;
 
+  // Last known playback position, kept across reconnects so a retry can
+  // resume from where the stream stopped.
+  Duration lastKnownPosition = Duration.zero;
+
   // 信息列队
   final messageQueue = <Message>[];
   final Rx<Widget?> cuurentMessageWidget = Rx(null);
@@ -265,6 +269,8 @@ class VideoPlayerController extends GetxController {
   _initPlayer() {
     // 切换剧集
     ever(index, (callback) {
+      lastKnownPosition = Duration.zero;
+      _isAutoSeekPosition = false;
       play();
     });
 
@@ -383,10 +389,14 @@ class VideoPlayerController extends GetxController {
         return;
       }
       position.value = event;
+      if (event > Duration.zero) {
+        lastKnownPosition = event;
+      }
     });
 
     // 错误监听
     player.stream.error.listen((event) {
+      // Keep `lastKnownPosition` untouched so a retry can resume playback.
       sendMessage(Message(Text(event)));
     });
   }
@@ -422,6 +432,12 @@ class VideoPlayerController extends GetxController {
       return;
     }
     player.stop();
+    // Capture the position before opening a new stream so reconnect attempts
+    // can seek back to it once the media duration is known.
+    final resumeTarget = lastKnownPosition > const Duration(seconds: 1)
+        ? lastKnownPosition
+        : Duration.zero;
+    _cancelResumeSeek();
     isGettingWatchData.value = true;
     error.value = '';
     detailedError.value = '';
@@ -441,6 +457,9 @@ class VideoPlayerController extends GetxController {
       currentHeaders.clear();
       detailedError.value = '';
       await player.open(Media(localPath));
+      if (resumeTarget > Duration.zero) {
+        _setupResumeSeek(resumeTarget);
+      }
       isGettingWatchData.value = false;
       return;
     }
@@ -479,6 +498,9 @@ class VideoPlayerController extends GetxController {
           await player.open(
             Media(watchData!.url, httpHeaders: watchData!.headers),
           );
+          if (resumeTarget > Duration.zero) {
+            _setupResumeSeek(resumeTarget);
+          }
           if (watchData!.audioTrack != null) {
             await player.setAudioTrack(
               AudioTrack.uri(watchData!.audioTrack!),
@@ -527,6 +549,33 @@ class VideoPlayerController extends GetxController {
       );
       rethrow;
     }
+  }
+
+  StreamSubscription<Duration>? _resumeSubscription;
+  Timer? _resumeTimer;
+
+  // Waits for the first duration event larger than [target] and seeks back to
+  // the last known playback position.
+  void _setupResumeSeek(Duration target) {
+    _cancelResumeSeek();
+    _isAutoSeekPosition = true;
+    _resumeSubscription = player.stream.duration.listen((event) {
+      if (event <= target || event.inSeconds == 0) {
+        return;
+      }
+      _cancelResumeSeek();
+      _isAutoSeekPosition = true;
+      player.seek(target);
+      sendMessage(Message(Text('video.resume-last-playback'.i18n)));
+    });
+    _resumeTimer = Timer(const Duration(seconds: 10), _cancelResumeSeek);
+  }
+
+  void _cancelResumeSeek() {
+    _resumeTimer?.cancel();
+    _resumeTimer = null;
+    _resumeSubscription?.cancel();
+    _resumeSubscription = null;
   }
 
   // 获取 watch 数据
@@ -906,6 +955,7 @@ class VideoPlayerController extends GetxController {
       }
     }
     _dlnaTimer?.cancel();
+    _cancelResumeSeek();
     player.pause();
     try {
       await _saveHistory();

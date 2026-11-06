@@ -8,6 +8,7 @@ import 'package:miru_app/models/video_download.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/m3u8_ad_filter.dart';
 import 'package:miru_app/utils/m3u8_parser.dart';
+import 'package:miru_app/utils/miru_storage.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -83,12 +84,14 @@ class VideoDownloadManager {
   final Map<String, _SpeedTracker> _speedTrackers = {};
 
   Directory? _downloadsDir;
+  bool _tasksRestored = false;
 
   /// Starts [task] and resolves when the download finishes (or fails).
   ///
   /// Progress is published by mutating the task inside [tasks]; callers can
   /// await the returned future to learn the final outcome.
   Future<void> startDownload(DownloadTaskInfo task) async {
+    ensureTasksRestored();
     final existingIndex = tasks.indexWhere((t) => t.id == task.id);
     if (existingIndex >= 0) {
       final existing = tasks[existingIndex];
@@ -96,6 +99,7 @@ class VideoDownloadManager {
       tasks.removeAt(existingIndex);
     }
     tasks.add(task);
+    await _persistTasks();
     await _runDownload(task);
   }
 
@@ -110,6 +114,7 @@ class VideoDownloadManager {
     _cancelTokens[id]?.cancel('paused');
     task.status = DownloadStatus.paused;
     _notify(task);
+    unawaited(_persistTasks());
   }
 
   /// Resumes a paused or failed task, reusing any segments already on disk.
@@ -125,17 +130,86 @@ class VideoDownloadManager {
     await _runDownload(task);
   }
 
-  /// Stops the download for [id] and removes it from the task list.
+  /// Stops the download for [id], removes it from the task list and cleans up
+  /// any files it has already written to disk.
   void cancelDownload(String id) {
+    final task = _findTask(id);
     _cancelTokens[id]?.cancel('cancelled');
     _cancelTokens.remove(id);
     _speedTrackers.remove(id);
     tasks.removeWhere((t) => t.id == id);
+    unawaited(_removeTaskFiles(id, localPath: task?.localPath));
+    unawaited(_persistTasks());
+  }
+
+  /// Deletes [id] from the task list and removes its files from disk.
+  Future<void> deleteTask(String id) async {
+    ensureTasksRestored();
+    final localPath = getCompletedLocalPath(id);
+    final task = _findTask(id);
+    if (task != null &&
+        (task.status == DownloadStatus.downloading ||
+            task.status == DownloadStatus.pending)) {
+      _cancelTokens[id]?.cancel('deleted');
+    }
+    _cancelTokens.remove(id);
+    _speedTrackers.remove(id);
+    tasks.removeWhere((t) => t.id == id);
+    await _removeTaskFiles(id, localPath: localPath);
+    await _persistTasks();
+  }
+
+  /// Restores previously persisted tasks. Tasks that were still downloading
+  /// when the app closed are reset to paused because their network session
+  /// cannot survive a restart.
+  void ensureTasksRestored() {
+    if (_tasksRestored) return;
+    _tasksRestored = true;
+    try {
+      final raw = MiruStorage.getSetting(SettingKey.downloadTasks);
+      if (raw is! String || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final task = DownloadTaskInfo.fromJson(
+          Map<String, dynamic>.from(item),
+        );
+        if (task.id.isEmpty) continue;
+        if (task.status == DownloadStatus.downloading ||
+            task.status == DownloadStatus.pending) {
+          task.status = DownloadStatus.paused;
+        }
+        tasks.add(task);
+      }
+    } catch (e) {
+      logger.warning('Failed to restore download tasks', e);
+    }
+  }
+
+  /// The directory where offline downloads are stored.
+  Future<Directory> get downloadDir => _getDownloadDir();
+
+  /// Returns the total size in bytes of every file in [downloadDir].
+  Future<int> getTotalDiskUsage() async {
+    final dir = await _getDownloadDir();
+    if (!await dir.exists()) return 0;
+    var total = 0;
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      try {
+        total += await entity.length();
+      } catch (_) {
+        // Ignore files that disappear while the directory is being walked.
+      }
+    }
+    return total;
   }
 
   /// Returns the local file path for a completed download that still exists
   /// on disk, otherwise null.
   String? getCompletedLocalPath(String id) {
+    ensureTasksRestored();
     final task = _findTask(id);
     if (task == null || task.status != DownloadStatus.completed) return null;
     final localPath = task.localPath;
@@ -154,6 +228,40 @@ class VideoDownloadManager {
   void _notify(DownloadTaskInfo task) {
     // The task fields are mutable, so refresh the list to notify listeners.
     tasks.refresh();
+  }
+
+  Future<void> _removeTaskFiles(String id, {String? localPath}) async {
+    if (localPath != null && localPath.isNotEmpty) {
+      final file = File(localPath);
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } catch (_) {
+          // The directory cleanup below still removes the remaining data.
+        }
+      }
+    }
+
+    try {
+      final baseDir = await _getDownloadDir();
+      final taskDir = Directory(path.join(baseDir.path, id));
+      if (await taskDir.exists()) {
+        await taskDir.delete(recursive: true);
+      }
+    } catch (e) {
+      logger.warning('Failed to remove downloaded files for $id', e);
+    }
+  }
+
+  Future<void> _persistTasks() async {
+    try {
+      await MiruStorage.setSetting(
+        SettingKey.downloadTasks,
+        jsonEncode([for (final task in tasks) task.toJson()]),
+      );
+    } catch (e) {
+      logger.warning('Failed to save download tasks', e);
+    }
   }
 
   Future<Directory> _getDownloadDir() async {
@@ -205,6 +313,7 @@ class VideoDownloadManager {
       if (cancelToken.isCancelled) {
         task.status = DownloadStatus.paused;
         _notify(task);
+        await _persistTasks();
         return;
       }
 
@@ -212,6 +321,7 @@ class VideoDownloadManager {
       task.progress = 1.0;
       task.speed = 0;
       _notify(task);
+      await _persistTasks();
       logger.info('Download completed: ${task.title} (${task.id})');
     } on DioException catch (e) {
       if (cancelToken.isCancelled || CancelToken.isCancel(e)) {
@@ -222,11 +332,13 @@ class VideoDownloadManager {
         logger.warning('Download failed: ${task.title} (${task.id})', e);
       }
       _notify(task);
+      await _persistTasks();
     } catch (e) {
       task.status = DownloadStatus.failed;
       task.errorMessage = e.toString().replaceFirst('Exception: ', '');
       logger.severe('Download failed: ${task.title} (${task.id})', e);
       _notify(task);
+      await _persistTasks();
     } finally {
       if (identical(_cancelTokens[task.id], cancelToken)) {
         _cancelTokens.remove(task.id);
