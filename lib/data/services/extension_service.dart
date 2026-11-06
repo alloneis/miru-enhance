@@ -543,8 +543,9 @@ class Extension {
     options = options || {};
     options.headers = options.headers || {};
     const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+    const targetUrl = ((url || "").startsWith("http://") || (url || "").startsWith("https://")) ? url : miruUrl + url;
     options.method = options.method || "get";
-    const message = await handlePromise("request$className",JSON.stringify([miruUrl + url, options,"${extension.package}"]));
+    const message = await handlePromise("request$className",JSON.stringify([targetUrl, options,"${extension.package}"]));
     try {
       return JSON.parse(message);
     }catch(e){
@@ -745,10 +746,11 @@ async function stringify(callback) {
               options = options || {};
               options.headers = options.headers || {};
               const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+              const targetUrl = ((url || "").startsWith("http://") || (url || "").startsWith("https://")) ? url : miruUrl + url;
               options.method = options.method || "get";
               const res = await sendMessage(
                 "request",
-                JSON.stringify([miruUrl + url, options])
+                JSON.stringify([targetUrl, options])
               );
               try {
                 return JSON.parse(res);
