@@ -384,13 +384,23 @@ if (!navigator.languages || navigator.languages.length === 0) {
       final webview = FlutterWindowsWebview();
       await webview.setUA(MiruStorage.getUASetting());
       final targetSite = baseSite ?? url;
+      // WebView2 reports the initial page load through the same navigation
+      // callback. Without a finish keyword the flow must ignore that first
+      // navigation and complete only on a later, user-triggered verification
+      // redirect; otherwise verification would finish before the user ever
+      // gets a chance to solve the challenge.
+      var sawInitialNavigation = false;
       webview.launchWebview(
         url,
         WebviewOptions(
           onNavigation: (navUrl) {
-            if (finishUrlKeyword == null ||
-                finishUrlKeyword.isEmpty ||
-                navUrl.contains(finishUrlKeyword)) {
+            final isInitialNavigation = !sawInitialNavigation;
+            sawInitialNavigation = true;
+            final keyword = finishUrlKeyword;
+            final shouldFinish = keyword != null && keyword.isNotEmpty
+                ? navUrl.contains(keyword)
+                : !isInitialNavigation;
+            if (shouldFinish) {
               webview.getCookies(url).then((cookieMap) async {
                 final cookieStr = cookieMap.entries
                     .map((e) => '${e.key}=${e.value}')

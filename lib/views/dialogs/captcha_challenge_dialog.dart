@@ -152,8 +152,13 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
                         currentUrl = url.toString();
                       });
                     }
+                    // An empty finish keyword must not auto-complete on the
+                    // initial load; the user taps "Verification Completed"
+                    // once the challenge has been solved.
                     final keyword = widget.finishUrlKeyword;
-                    if (keyword != null && currentUrl.contains(keyword)) {
+                    if (keyword != null &&
+                        keyword.isNotEmpty &&
+                        currentUrl.contains(keyword)) {
                       await _completeVerification(true);
                     }
                   },
