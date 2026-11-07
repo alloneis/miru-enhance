@@ -367,6 +367,7 @@ class NodeBridge {
     _process = null;
     _port = null;
     _token = null;
+    _client?.close(force: true);
     _client = null;
     if (process != null) {
       _safeKill(process);
@@ -396,6 +397,26 @@ class NodeBridge {
     if (process == null) {
       return;
     }
+    if (Platform.isWindows) {
+      // `Process.kill()` only terminates the direct child (node.exe). Chrome
+      // processes spawned by puppeteer-real-browser live in the same tree, so
+      // force-kill the whole tree to avoid orphaned chrome.exe zombies.
+      try {
+        final result = Process.runSync(
+          'taskkill',
+          ['/F', '/T', '/PID', '${process.pid}'],
+        );
+        if (result.exitCode != 0) {
+          MiruLog.w(
+            'NodeBridge: taskkill failed for pid ${process.pid}: '
+            '${result.stderr}',
+          );
+        }
+        return;
+      } catch (_) {
+        // Fall through to the plain kill below.
+      }
+    }
     try {
       process.kill();
     } catch (_) {
@@ -404,8 +425,9 @@ class NodeBridge {
   }
 
   void _reset() {
-    _process = null;
+    _client?.close(force: true);
     _client = null;
+    _process = null;
     _port = null;
     _token = null;
     _markedDead = false;

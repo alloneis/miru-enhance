@@ -787,10 +787,15 @@ async function stringify(callback) {
             sendMessage("log", JSON.stringify([message.toString()]));
           };
           async function callNode(action, payload) {
-            return await sendMessage(
+            const res = await sendMessage(
               "nodeCall",
               JSON.stringify([action, payload || null])
             );
+            try {
+              return JSON.parse(res);
+            } catch (e) {
+              return res;
+            }
           }
           function miruResolveUrl(base, url) {
             const target = url == null ? "" : String(url);
@@ -965,9 +970,10 @@ async function stringify(callback) {
       var ${className}Instance = new $className();
       ${className}Instance.load().then(()=>{
         if(${Platform.isLinux}){
-           DartBridge.sendMessage("cleanSettings$className",JSON.stringify([extension.settingKeys]));
+           DartBridge.sendMessage("cleanSettings$className",JSON.stringify([${className}Instance.settingKeys]));
+        } else {
+          sendMessage("cleanSettings", JSON.stringify([${className}Instance.settingKeys]));
         }
-        sendMessage("cleanSettings", JSON.stringify([extension.settingKeys]));
       });
     ''');
     isinit = true;
@@ -1101,8 +1107,8 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(Platform.isLinux
-            ? '${className}Instance.search("$kw",$page,${filter == null ? null : jsonEncode(filter)})'
-            : 'stringify(()=>${className}Instance.search("$kw",$page,${filter == null ? null : jsonEncode(filter)}))'),
+            ? '${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)})'
+            : 'stringify(()=>${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)}))'),
       );
       dynamic decoded;
       try {
@@ -1177,8 +1183,8 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(Platform.isLinux
-            ? '${className}Instance.detail("$url")'
-            : 'stringify(()=>${className}Instance.detail("$url"))'),
+            ? '${className}Instance.detail(${jsonEncode(url)})'
+            : 'stringify(()=>${className}Instance.detail(${jsonEncode(url)}))'),
       );
       dynamic data;
       try {
@@ -1206,8 +1212,8 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(Platform.isLinux
-            ? '${className}Instance.watch("$url")'
-            : 'stringify(()=>${className}Instance.watch("$url"))'),
+            ? '${className}Instance.watch(${jsonEncode(url)})'
+            : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
       );
       dynamic data;
       try {
@@ -1267,7 +1273,7 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(
-            'stringify(()=>${className}Instance.checkUpdate("$url"))'),
+            'stringify(()=>${className}Instance.checkUpdate(${jsonEncode(url)}))'),
       );
       return jsResult.stringResult;
     });

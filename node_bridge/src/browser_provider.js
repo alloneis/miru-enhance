@@ -119,6 +119,13 @@ async function doRender(params = {}) {
     browser = connected.browser;
     page = connected.page;
 
+    if (params.headers && typeof params.headers === 'object') {
+      await page.setExtraHTTPHeaders(params.headers);
+    }
+    if (params.userAgent) {
+      await page.setUserAgent(String(params.userAgent));
+    }
+
     await withTimeout(
       page.goto(url, {
         waitUntil: 'domcontentloaded',

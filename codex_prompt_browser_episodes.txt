@@ -1,0 +1,9 @@
+你现在的任务是分析并修复以下 Bug：
+
+故障信息：
+1. 故障一：选集 2：在内置 Chromium 窗口中浏览完整网页 执行失败（fail）。
+2. 故障二：选集 3：唤起外部系统浏览器 (Telegram 模式) 执行失败（fail），本地系统 Chrome 浏览器路径为 "C:\Program Files\Google\Chrome\Application\chrome.exe"（注意处理 Windows 路径空格与引号转义）。
+线索：故障一和故障二全部表现为选集1。
+
+请自行检查业务源码（包括扩展脚本 example_scripts/demo_browser_live.js、D:\Users\Administrator\Documents\miru\extensions\demo.browser.live.js、lib/views/、lib/controllers/、lib/data/services/ 等），定位为什么点击选集 2 和选集 3 时全部表现为选集 1 的原因并彻底修复。
+修复完成后，执行 dart analyze --fatal-warnings 确保 0 errors, 0 warnings。

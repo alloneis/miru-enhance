@@ -1,0 +1,64 @@
+You are an expert Flutter/Dart developer.
+TASK: Implement "Video Source URL and Error Message Lookup" in miru-ehence's video playback system.
+
+REQUIREMENTS:
+1. Update `lib/controllers/watch/video_controller.dart`:
+   - Add observable reactive fields:
+     - `final currentSourceUrl = ''.obs;`
+     - `final currentHeaders = <String, String>{}.obs;`
+     - `final detailedError = ''.obs;`
+   - In `play()`:
+     - When playing local file:
+       `currentSourceUrl.value = localPath;`
+       `currentHeaders.clear();`
+       `detailedError.value = '';`
+     - When playing watchData:
+       `currentSourceUrl.value = watchData!.url;`
+       `currentHeaders.value = watchData!.headers ?? {};`
+       `detailedError.value = '';`
+     - When catch error:
+       `error.value = e.toString();`
+       `detailedError.value = e.toString();`
+       (include stack trace or additional details if available)
+   - Add utility methods:
+     - `Future<void> copySourceUrl()`: copies `currentSourceUrl.value` to clipboard and calls `sendMessage(Message(Text('video.copied-to-clipboard'.i18n)))`.
+     - `Future<void> copyErrorMessage()`: copies `detailedError.value` to clipboard and calls `sendMessage(Message(Text('video.copied-to-clipboard'.i18n)))`.
+
+2. Update `lib/views/pages/watch/video/video_player_sidebar.dart`:
+   - Add `info` to `SidebarTab` enum:
+     `enum SidebarTab { episodes, qualitys, torrentFiles, tracks, settings, info }`
+   - In `_sidebarTabToString(SidebarTab tab)`:
+     handle `SidebarTab.info`: return `"video.sidebar.tab.info".i18n`.
+   - Add a widget `_MediaInfoTab(controller: _c)` to `_tabs` under `SidebarTab.info`:
+     - Displays:
+       - Current Episode Name: `${_c.playList[_c.index.value].name}`
+       - Extension Episode URL: `${_c.playList[_c.index.value].url}` (with a copy button)
+       - Current Video Source URL: `${_c.currentSourceUrl.value}` (selectable, with copy button)
+       - Request Headers: format map entries as key-value lines (selectable, with copy button)
+       - If `_c.detailedError.value.isNotEmpty`:
+         - Card with error icon, red styling, error message text, "复制错误 (Copy Error)" button and "重试 (Retry)" button.
+     - Supports both Android (Material) and Desktop (Fluent UI) layouts.
+
+3. Update `lib/views/pages/watch/video/video_player_desktop_controls.dart` & `video_player_mobile_controls.dart`:
+   - In the error overlay (when `_c.error.value.isNotEmpty`):
+     - Ensure the error card/dialog has:
+       - Error summary text
+       - "查看源地址 (View Source)" button: shows a dialog with `_c.currentSourceUrl.value` and headers
+       - "详细错误 (Error Details)" button: shows a dialog with selectable `_c.detailedError.value` and a copy button
+       - "重试 (Retry)" button: clears error and invokes `_c.play()`
+   - In the controls top header / action bar:
+     - Add an info button (Icon `fluent.FluentIcons.info` on desktop, `Icons.info_outline` on mobile) with tooltip "video.source-info".
+     - Tapping it opens a dialog displaying the current video source URL, request headers, and copy buttons, or toggles the sidebar to `SidebarTab.info`.
+
+4. Update `assets/i18n/zh.json` and `assets/i18n/en.json`:
+   - Add:
+     - `"video.sidebar.tab.info"`: "媒体信息" (zh) / "Media Info" (en)
+     - `"video.source-info"`: "视频源信息" (zh) / "Video Source Info" (en)
+     - `"video.source-url"`: "视频地址" (zh) / "Video URL" (en)
+     - `"video.source-headers"`: "请求头" (zh) / "Request Headers" (en)
+     - `"video.copied-to-clipboard"`: "已复制到剪贴板" (zh) / "Copied to clipboard" (en)
+     - `"video.view-source"`: "查看源信息" (zh) / "View Source Info" (en)
+     - `"video.error-details"`: "详细错误" (zh) / "Error Details" (en)
+
+5. Verification:
+   - Run `dart analyze --fatal-warnings` to ensure 0 errors and 0 warnings.

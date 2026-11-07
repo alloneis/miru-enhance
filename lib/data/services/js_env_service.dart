@@ -531,10 +531,25 @@ console.log(
       multiLine: true,
       caseSensitive: false,
     );
-    return content.replaceFirstMapped(
-      pattern,
-      (_) => '// @$tag $value',
+    final metaLine = '// @$tag $value';
+    if (pattern.hasMatch(content)) {
+      return content.replaceFirstMapped(pattern, (_) => metaLine);
+    }
+
+    // The script has no `// @tag` metadata line yet. Insert the new line
+    // right below the `// ==MiruExtension==` marker when one exists,
+    // otherwise at the very top of the file.
+    final markerPattern = RegExp(
+      '^[ \\t]*//[ \\t]*==MiruExtension==[ \\t\\r]*\$',
+      multiLine: true,
     );
+    final marker = markerPattern.firstMatch(content);
+    if (marker != null) {
+      final insertAt = marker.end;
+      return '${content.substring(0, insertAt)}\n$metaLine'
+          '${content.substring(insertAt)}';
+    }
+    return '$metaLine\n$content';
   }
 
   String? _readMetaValue(String content, String tag) {

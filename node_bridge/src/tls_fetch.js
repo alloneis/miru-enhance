@@ -77,7 +77,7 @@ function getSession(options) {
       : 'chrome';
   const sessionId =
     typeof options.sessionId === 'string' ? options.sessionId : '';
-  const key = `${browser}|${sessionId}`;
+  const key = `${browser}|${sessionId}|${options.proxyUrl || ''}|${options.followRedirects !== false}`;
 
   if (!sessions.has(key)) {
     const Impit = resolveImpitClass();

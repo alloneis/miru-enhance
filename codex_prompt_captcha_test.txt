@@ -1,0 +1,49 @@
+You are an expert Flutter/Dart and JavaScript developer.
+TASK: Inspect how miru-ehence handles CAPTCHA/human verification (Cloudflare, Slider, WAF, Turnstile, etc.), ensure the client verification delegation is robust, develop an extension script `example_scripts/demo_captcha_challenge.js` and an automated test suite `test/captcha_challenge_test.dart`, and verify with `dart analyze --fatal-warnings` and `flutter test`.
+
+REQUIREMENTS:
+
+1. ARCHITECTURE INSPECTION & VERIFICATION:
+   - Check how the app handles human verification when encountering CAPTCHAs:
+     - The extension base class exposes `async solveCaptcha(url, options)` which bridges to `jsSolveCaptcha`.
+     - On Windows desktop: `BrowserWebViewService.instance.solveCaptcha(...)` launches `FlutterWindowsWebview` (WebView2) with `onNavigation` listener to let the user manually solve the challenge, captures verified cookies via `webview.getCookies`, and syncs them to `MiruRequest`.
+     - On Android / Non-Windows: `CaptchaChallengeDialog.show(...)` displays a modal interactive dialog with `InAppWebView` where the user completes the visual CAPTCHA, clicking "Verification Completed" or detecting navigation, which extracts cookies and saves them.
+     - Ensure that if `this.request` or `browserRender` encounters a 403/WAF challenge, extensions can seamlessly invoke `this.solveCaptcha(...)` to delegate to the client UI.
+
+2. DEVELOP EXTENSION SCRIPT `example_scripts/demo_captcha_challenge.js`:
+   - Metadata header:
+     - @name: Captcha & Human Verification Demo (人机验证交互演示)
+     - @version: v0.1.0
+     - @author: MiruDev
+     - @lang: all
+     - @license: MIT
+     - @icon: https://www.cloudflare.com/favicon.ico
+     - @package: demo.captcha.challenge
+     - @type: fikushon
+     - @webSite: https://nowsecure.nl
+     - @description: 演示当遇到Cloudflare/WAF人机验证时，脚本将验证任务交给客户端弹窗由用户交互完成，并捕获最新Cookie继续请求
+   - Implementation:
+     - `async load()`: Initialization.
+     - `async latest(page)`: Returns standard challenge target test items (e.g. Cloudflare Challenge Test, Slider Captcha Test).
+     - `async search(kw, page, filter)`: Returns search results; if challenged, delegates to client via `this.solveCaptcha(...)`.
+     - `async detail(url)`: Returns details with episodes (e.g., "直接请求 (带人机探测)", "客户端交互验证 (Solve Captcha)", "内置浏览器免登完整渲染").
+     - `async watch(url)`:
+       - Inspects if URL or target triggers CAPTCHA.
+       - If user chose the solveCaptcha episode, invokes `await this.solveCaptcha(targetUrl, { title: '请在弹出的窗口中完成人机验证', finishUrlKeyword: '' })`.
+       - On success, uses updated cookies to fetch content.
+       - Returns non-null `title` and `content` for fikushon reader.
+   - Also copy the exact script to `D:\Users\Administrator\Documents\miru\extensions\demo.captcha.challenge.js`.
+
+3. DEVELOP AUTOMATED TEST SUITE `test/captcha_challenge_test.dart`:
+   - Preload QuickJS library (like `kanxue_automation_test.dart` and `extension_demo_test.dart`).
+   - Mock path_provider and initialize `MiruDirectory`.
+   - Test 1: Extension metadata parsing (name, package, type, description).
+   - Test 2: Deployed extension copy exists and is identical.
+   - Test 3: QuickJS runtime evaluation of `solveCaptcha` bridge stub: verifies arguments passing, options parsing, and returned result structure `{ success: true, cookies: ..., finalUrl: ... }`.
+   - Test 4: Cookie synchronization: verifies that when verification succeeds, cookies are stored in `MiruRequest` and available for subsequent requests.
+   - Test 5: Watch returns valid non-null title and content structure.
+
+4. STATIC ANALYSIS & TESTING:
+   - Run `dart analyze --fatal-warnings` -> must report 0 errors, 0 warnings.
+   - Run `flutter test test/captcha_challenge_test.dart` -> all tests must pass.
+   - Run existing tests `flutter test test/kanxue_automation_test.dart test/extension_demo_test.dart` -> all must pass.

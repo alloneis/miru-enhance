@@ -33,7 +33,7 @@ class BTServerUtils {
     if (Platform.isAndroid) {
       final supportedAbis = androidDeviceInfo.supportedAbis;
       if (supportedAbis.contains("armeabi-v7a")) {
-        arch = "armv7a ";
+        arch = "armv7a";
       }
       if (supportedAbis.contains("x86_64")) {
         arch = "amd64";

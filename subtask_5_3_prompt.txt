@@ -1,0 +1,57 @@
+﻿You are an expert Flutter/Dart developer.
+TASK: Port Kazumi's video download engine (M3U8 parser, ad filter, and segment download manager) into miru-ehence.
+
+Create the following files:
+1. lib/utils/m3u8_parser.dart:
+   - Port Kazumi's M3U8 parser:
+     - Classes: M3u8Key, M3u8Segment, M3u8Variant, M3u8MasterPlaylist, M3u8MediaPlaylist, M3u8Type.
+     - Static methods on M3u8Parser:
+       - detectType(String content)
+       - esolveUrl(String baseUrl, String relativeUrl)
+       - parseMasterPlaylist(String content, String baseUrl)
+       - parseMediaPlaylist(String content, String baseUrl)
+       - esolveNestedSegments(List<M3u8Segment> segments, Future<String> Function(String) fetchM3u8)
+       - extractUniqueKeys(M3u8MediaPlaylist playlist)
+       - uildLocalM3u8(List<M3u8Segment> segments, {required double targetDuration, Map<String, String> keyUriToLocal = const {}})
+
+2. lib/utils/m3u8_ad_filter.dart:
+   - Port Kazumi's M3u8 ad filter:
+     - M3u8AdFilter.filterAds(List<M3u8Segment> segments): filters ad discontinuity groups (< 30% of main content or < 10s).
+     - M3u8AdFilter.calculateTargetDuration(List<M3u8Segment> segments)
+
+3. lib/models/video_download.dart:
+   - enum DownloadStatus { pending, downloading, paused, completed, failed }
+   - class DownloadTaskInfo:
+     - Properties:
+       `dart
+       final String id;
+       final String title;
+       final String videoUrl;
+       final Map<String, String>? headers;
+       DownloadStatus status;
+       double progress;
+       int downloadedSegments;
+       int totalSegments;
+       int totalBytes;
+       double speed;
+       String? localPath;
+       String? errorMessage;
+       `
+     - Constructor and 	oJson / romJson methods.
+
+4. lib/utils/video_download_manager.dart:
+   - Port Kazumi's download management logic into VideoDownloadManager (Singleton: VideoDownloadManager.instance):
+     - Uses dio for requests.
+     - Storage directory: path.join((await getApplicationSupportDirectory()).path, 'miru_downloads').
+     - Maintains a task list inal RxList<DownloadTaskInfo> tasks = <DownloadTaskInfo>[].obs;.
+     - Method Future<void> startDownload(DownloadTaskInfo task):
+       - Checks if URL is M3U8: if so, parses master/media playlist, downloads encryption keys (if any), downloads TS segments in parallel (semaphore limit = 3) to {taskDir}/seg_{00000}.ts, updates speed & progress, writes {taskDir}/playlist.m3u8 using M3u8Parser.buildLocalM3u8, sets status to completed, and saves localPath.
+       - If not M3U8 (e.g. MP4): streams file to {taskDir}/video.mp4 with resume support, updates progress, sets status to completed, and saves localPath.
+     - Method oid pauseDownload(String id): cancels active CancelToken and sets status to paused.
+     - Method Future<void> resumeDownload(String id): resumes downloading.
+     - Method oid cancelDownload(String id): stops and removes task.
+     - Method String? getCompletedLocalPath(String id): checks if task is completed and local file exists.
+
+5. Verify with dart analyze --fatal-warnings that 0 analyzer errors and 0 warnings exist.
+
+Apply these files directly to disk.

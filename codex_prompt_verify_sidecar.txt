@@ -1,0 +1,20 @@
+You are an expert Flutter/Dart, Windows system, and Node.js architect.
+TASK: Verify the user's "Sidecar RPC Bridge (Dart <-> Node.js)" proposal, validate it against the miru-ehence codebase and the local Windows environment, identify technical pitfalls and best-practice corrections, and construct an authoritative Staged Implementation Prompt (分阶段实施 Prompt for Windows).
+
+USER'S PROPOSAL SUMMARY:
+1. Core Idea: When QuickJS + Dart's dio cannot handle TLS/JA3/JA4 fingerprints, strong WAF anti-bot (Turnstile/5s shield), or dynamic proxy pools, adopt a Sidecar RPC Bridge where Dart calls an external Node.js process.
+2. Protocol: JSON-RPC 2.0 over Stdio (stdin/stdout) on Windows and Localhost HTTP on Android/remote.
+3. Node Packages: `got-scraping` (TLS/HTTP2 impersonation), `puppeteer-real-browser` (anti-bot browser bypass), `proxy-chain` (rotating proxy authentication).
+4. Code Sketch:
+   - Node service `node_bridge/index.js` handling `tlsFetch`, `browserBypass`, `runCustomModule`.
+   - Dart caller `lib/utils/node_bridge.dart` with `Process.start('node', ...)` and stdout line parser.
+   - Extension bridge injecting `callNode(action, payload)` into QuickJS.
+
+VERIFICATION OBJECTIVES:
+1. Verify Environment: Node.js (v24.13.1), npm (11.8.0), Flutter/Dart Windows environment.
+2. Verify Technical Feasibility & Pitfalls:
+   - Stdio stdout pollution hazard: If third-party npm libraries write to stdout (banners, logs, deprecation notices), naive line-based JSON parsing in Dart breaks. Compare Stdio vs Localhost HTTP (127.0.0.1) vs Named Pipes on Windows. Recommend the cleanest, most reliable approach.
+   - Child Process Lifecycle on Windows: How to prevent orphaned `node.exe` zombie processes when Miru exits or crashes.
+   - Integration with Miru's QuickJS: How `callNode` seamlessly integrates into `ExtensionService` (using `runtime.onMessage` / `sendMessage` and Promise resolution).
+   - Packaging / Portability on Windows: Running alongside `miru.exe` in Debug vs Release.
+3. Formulate a comprehensive, production-ready, Staged Implementation Plan & Prompt (Windows) for developer/agent execution.

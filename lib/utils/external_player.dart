@@ -39,6 +39,7 @@ Future<void> launchDesktopExternalPlayer(
         await _launchExternalPlayer("potplayer://$playUrl");
         break;
     }
+    return;
   }
   //linux
   switch (player) {

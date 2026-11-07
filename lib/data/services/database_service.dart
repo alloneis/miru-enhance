@@ -279,7 +279,7 @@ class DatabaseService {
 
   // 获取 TMDB 数据
   static Future<TMDBDetail?> getTMDBDetail(int tmdbID) async {
-    final tmdb = await db.tMDBs.filter().idEqualTo(tmdbID).findFirst();
+    final tmdb = await db.tMDBs.filter().tmdbIDEqualTo(tmdbID).findFirst();
     if (tmdb == null) {
       return null;
     }

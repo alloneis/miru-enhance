@@ -9,7 +9,7 @@ const Module = require('module');
 const { transformSync } = require('esbuild');
 const { parseHTML } = require('linkedom');
 
-const { InvalidParamsError } = require('./errors');
+const { InvalidParamsError, BridgeTimeoutError } = require('./errors');
 
 // The sandbox `require` is anchored to node_bridge/package.json so extension
 // code can load every pinned CJS/ESM-wrapped dependency (impit, crypto-js,
@@ -146,7 +146,18 @@ function createHybridSandbox(options = {}) {
   const sandbox = {};
 
   sandbox.Buffer = Buffer;
-  sandbox.process = process;
+  // Expose a read-only, desensitised `process` shim instead of the host
+  // process. Extension code must never be able to `process.exit()`,
+  // `process.kill()` / `abort()`, or read/mutate the sidecar environment.
+  sandbox.process = {
+    env: Object.freeze({}),
+    version: process.version,
+    versions: Object.freeze({ ...process.versions }),
+    platform: process.platform,
+    arch: process.arch,
+    cwd: () => '/',
+    nextTick: process.nextTick,
+  };
   sandbox.console = createVmConsole();
   sandbox.setTimeout = setTimeout;
   sandbox.clearTimeout = clearTimeout;
@@ -310,6 +321,33 @@ function normalizeResult(value) {
   }
 }
 
+/// Race a promise against a timeout, rejecting with [BridgeTimeoutError]
+/// when the asynchronous extension call never settles.
+function withTimeout(promise, timeoutMs, message) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(
+        new BridgeTimeoutError(message, {
+          timeoutMs,
+        }),
+      );
+    }, timeoutMs);
+    if (timer.unref) {
+      timer.unref();
+    }
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 /// Layer 1: hybrid sandbox. Layer 2: esbuild ESM/TS/CJS transform.
 /// Layer 3: vm.Script compilation + cached execution. Layer 4: trampoline
 /// function resolution and invocation.
@@ -334,33 +372,38 @@ async function execJs(payload = {}) {
     .update(`${code}\u0000${options.url || ''}`)
     .digest('hex');
 
-  let script;
+  const timeoutMs = Number(options.timeout) || DEFAULT_EXEC_TIMEOUT_MS;
+
+  let cached;
   if (options.resetCache) {
     // A forced recompile is, by definition, a cache miss.
     vmCache.markMiss();
   } else {
-    script = vmCache.get(cacheKey);
+    cached = vmCache.get(cacheKey);
   }
-  if (script === undefined) {
+  if (cached === undefined) {
     const transformed = transformWithEsbuild(code, options);
     const filename =
       options.filename || options.url || `miru-vm-${cacheKey.slice(0, 8)}.js`;
-    script = new vm.Script(buildWrappedCode(transformed.code), {
+    const script = new vm.Script(buildWrappedCode(transformed.code), {
       filename,
       displayErrors: true,
     });
-    vmCache.set(cacheKey, script);
+    const sandbox = createHybridSandbox(options);
+    const context = vm.createContext(sandbox, {
+      name: 'miru-vm-context',
+    });
+    script.runInContext(context, {
+      timeout: timeoutMs,
+      displayErrors: true,
+    });
+    // Cache the live context together with the compiled script so repeated
+    // calls reuse the DOM environment and top-level closure state.
+    cached = { context, script };
+    vmCache.set(cacheKey, cached);
   }
 
-  const sandbox = createHybridSandbox(options);
-  const context = vm.createContext(sandbox, {
-    name: 'miru-vm-context',
-  });
-  script.runInContext(context, {
-    timeout: Number(options.timeout) || DEFAULT_EXEC_TIMEOUT_MS,
-    displayErrors: true,
-  });
-
+  const context = cached.context;
   const resolveFn = context.__miru_resolve_fn__;
   if (typeof resolveFn !== 'function') {
     throw new Error('vm.exec: resolver trampoline missing from context');
@@ -370,7 +413,11 @@ async function execJs(payload = {}) {
     throw new Error(`vm.exec: function "${fnName}" was not found`);
   }
 
-  const result = await fn.apply(context, args);
+  const result = await withTimeout(
+    fn.apply(context, args),
+    timeoutMs,
+    `vm.exec: function "${fnName}" timed out`,
+  );
   return normalizeResult(result);
 }
 

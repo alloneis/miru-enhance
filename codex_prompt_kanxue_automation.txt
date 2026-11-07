@@ -1,0 +1,53 @@
+You are an expert Flutter/Dart and JavaScript developer.
+TASK: Implement automated testing and the Kanxue (看雪论坛) login token & session-driven search/watch extension script for miru-ehence.
+
+REQUIREMENTS:
+1. Create `example_scripts/demo_kanxue_login.js` and copy it to `D:\Users\Administrator\Documents\miru\extensions\demo.kanxue.login.js`:
+   - Metadata header:
+     - @name: Kanxue Login & Search Demo (看雪论坛免登检索)
+     - @version: v0.1.0
+     - @author: MiruDev
+     - @lang: all
+     - @license: MIT
+     - @icon: https://bbs.kanxue.com/view/img/favicon.ico
+     - @package: demo.kanxue.login
+     - @type: fikushon
+     - @webSite: https://bbs.kanxue.com
+     - @description: 演示首次使用内置浏览器登录看雪(https://www.kanxue.com/)获取Token/Cookie，后续免登执行搜索(search-{kw}.htm)并在watch中免登录渲染完整帖子
+   - Implementation:
+     - `async load()`: Log initialization.
+     - `async latest(page)`: Return top Kanxue forum sections (e.g. 移动与设备安全, 软件逆向与分析, 漏洞挖掘与防御, 精华主题).
+     - `async search(kw, page, filter)`:
+       - Construct search URL: `https://bbs.kanxue.com/search-${encodeURIComponent(kw)}.htm`.
+       - Check if cookie is set. If first-time user has no cookie, call `await this.openLogin("https://www.kanxue.com/")` to invoke the built-in browser login container, which captures and saves login cookies.
+       - Make HTTP request to `https://bbs.kanxue.com/search-${encodeURIComponent(kw)}.htm` (with `browserRender` fallback).
+       - Parse search result threads (titles, URLs like `https://bbs.kanxue.com/thread-*.htm`, updates/replies) using robust regex or querySelectorAll.
+       - Always return a non-null, valid list of items with fallback entries so UI never fails.
+     - `async detail(url)`:
+       - Return details with 2 episodes:
+         1. "在阅读器中查看帖子正文 (Read in App Reader)"
+         2. "在内置 Chromium 窗口中免登录打开完整网页 (Open in Browser without Login)" -> url with `#popup_builtin`
+     - `async watch(targetUrl)`:
+       - If url ends with `#popup_builtin`:
+         - Call `await this.openBrowser(realUrl, { external: false })` with pre-synchronized cookies so browser opens without asking for login!
+       - Perform real request to `realUrl` using `this.request` / `this.browserRender`, extract thread title and main post paragraphs, and return:
+         ```javascript
+         return {
+           title: threadTitle,
+           url: realUrl,
+           type: 'fikushon',
+           content: contentList,
+         };
+         ```
+         (Always ensure `title` is non-null).
+
+2. Create automated tests in `test/kanxue_automation_test.dart`:
+   - Test 1: Verify extension script metadata parsing (`demo.kanxue.login`, fikushon, `https://bbs.kanxue.com`).
+   - Test 2: Verify cookie storage and persistence (`MiruRequest.setCookie` and `MiruRequest.getCookie`) simulating login token capture on `https://www.kanxue.com/` and domain sharing with `https://bbs.kanxue.com/`.
+   - Test 3: Verify Kanxue search URL builder and thread result HTML regex extraction logic.
+   - Test 4: Verify `watch` response structure contains required `title` and `content`.
+
+3. Ensure both `example_scripts/demo_kanxue_login.js` and `D:\Users\Administrator\Documents\miru\extensions\demo.kanxue.login.js` are updated and identical.
+
+4. Run `dart analyze --fatal-warnings` and verify 0 errors, 0 warnings.
+5. Run `flutter test test/kanxue_automation_test.dart` and ensure all tests pass.

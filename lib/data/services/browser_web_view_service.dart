@@ -10,6 +10,7 @@ import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_storage.dart';
+import 'package:miru_app/utils/node_bridge.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:miru_app/views/dialogs/captcha_challenge_dialog.dart';
 import 'package:miru_app/views/pages/auth_webview_page.dart';
@@ -299,6 +300,21 @@ if (!navigator.languages || navigator.languages.length === 0) {
     String? evaluateJs,
     Map<String, String>? headers,
   }) async {
+    // Prefer the Node sidecar's real-browser (Puppeteer) renderer so that
+    // `waitForSelector` and `evaluateJs` are actually honoured on Windows.
+    // Fall back to the plain Dio request only when the bridge is unavailable
+    // or reports a failure.
+    final nodeResult = await _tryNodeRender(
+      url,
+      timeout: timeout,
+      waitForSelector: waitForSelector,
+      evaluateJs: evaluateJs,
+      headers: headers,
+    );
+    if (nodeResult != null) {
+      return nodeResult;
+    }
+
     try {
       final defaultUa = MiruStorage.getUASetting();
       final reqHeaders = <String, dynamic>{
@@ -364,12 +380,88 @@ if (!navigator.languages || navigator.languages.length === 0) {
     }
   }
 
+  Future<BrowserRenderResult?> _tryNodeRender(
+    String url, {
+    required Duration timeout,
+    String? waitForSelector,
+    String? evaluateJs,
+    Map<String, String>? headers,
+  }) async {
+    try {
+      final result = await NodeBridge.instance.call(
+        'browser.render',
+        <String, dynamic>{
+          'url': url,
+          'timeoutMs': timeout.inMilliseconds,
+          if (waitForSelector != null && waitForSelector.isNotEmpty)
+            'waitForSelector': waitForSelector,
+          if (evaluateJs != null && evaluateJs.isNotEmpty)
+            'evaluateJs': evaluateJs,
+          if (headers != null && headers.isNotEmpty) 'headers': headers,
+          'userAgent': MiruStorage.getUASetting(),
+        },
+        timeout: timeout + const Duration(seconds: 10),
+      );
+      if (result is! Map) {
+        MiruLog.w(
+          'NodeBridge browser.render returned an unexpected result '
+          'for $url: $result',
+        );
+        return null;
+      }
+
+      final resultMap = Map<String, dynamic>.from(result);
+      if (resultMap['success'] != true) {
+        MiruLog.w(
+          'NodeBridge browser.render failed for $url: '
+          '${resultMap['error']}',
+        );
+        return null;
+      }
+
+      final html = resultMap['html']?.toString() ?? '';
+      final cookies = resultMap['cookies']?.toString() ?? '';
+      final currentUrl = resultMap['currentUrl']?.toString() ?? url;
+      if (cookies.isNotEmpty) {
+        try {
+          await MiruRequest.setCookie(cookies, currentUrl);
+        } catch (e) {
+          MiruLog.e('Failed to sync browser cookies for $currentUrl: $e');
+        }
+      }
+      return BrowserRenderResult(
+        success: true,
+        html: html,
+        cookies: cookies,
+        currentUrl: currentUrl,
+        jsResult: resultMap['jsResult'],
+      );
+    } on Exception catch (e) {
+      MiruLog.w('NodeBridge browser.render unavailable for $url: $e');
+      return null;
+    }
+  }
+
   Future<void> _safeDispose(HeadlessInAppWebView headlessWebView) async {
     try {
       await headlessWebView.dispose();
     } catch (e) {
       MiruLog.e('Failed to dispose headless web view: $e');
     }
+  }
+
+  /// Releases the standalone WebView2 window used by the desktop login and
+  /// captcha flows. Closing is best-effort because the user may already have
+  /// dismissed the window manually.
+  void _closeWindowsWebview(FlutterWindowsWebview webview) {
+    unawaited(
+      webview.close().then<void>(
+        (_) {},
+        onError: (Object error) {
+          MiruLog.w('Failed to close WebView2 window: $error');
+        },
+      ),
+    );
   }
 
   Future<CaptchaChallengeResult?> solveCaptcha(
@@ -400,14 +492,15 @@ if (!navigator.languages || navigator.languages.length === 0) {
             final shouldFinish = keyword != null && keyword.isNotEmpty
                 ? navUrl.contains(keyword)
                 : !isInitialNavigation;
-            if (shouldFinish) {
-              webview.getCookies(url).then((cookieMap) async {
+            if (shouldFinish && !completer.isCompleted) {
+              webview.getCookies(navUrl).then((cookieMap) async {
                 final cookieStr = cookieMap.entries
                     .map((e) => '${e.key}=${e.value}')
                     .join('; ');
                 if (cookieStr.isNotEmpty) {
                   await MiruRequest.setCookie(cookieStr, targetSite);
                 }
+                _closeWindowsWebview(webview);
                 if (!completer.isCompleted) {
                   completer.complete(
                     CaptchaChallengeResult(
@@ -417,7 +510,11 @@ if (!navigator.languages || navigator.languages.length === 0) {
                     ),
                   );
                 }
-              }).catchError((_) {
+              }).catchError((Object error) {
+                MiruLog.w(
+                  'Failed to extract captcha cookies from $navUrl: $error',
+                );
+                _closeWindowsWebview(webview);
                 if (!completer.isCompleted) {
                   completer.complete(
                     CaptchaChallengeResult(
@@ -433,7 +530,24 @@ if (!navigator.languages || navigator.languages.length === 0) {
           },
         ),
       );
-      return completer.future;
+      try {
+        return await completer.future.timeout(
+          const Duration(seconds: 180),
+          onTimeout: () {
+            _closeWindowsWebview(webview);
+            if (!completer.isCompleted) {
+              completer.complete(null);
+            }
+            return null;
+          },
+        );
+      } catch (e) {
+        _closeWindowsWebview(webview);
+        if (!completer.isCompleted) {
+          completer.complete(null);
+        }
+        return null;
+      }
     }
     if (InAppWebViewPlatform.instance == null) {
       MiruLog.e(
@@ -475,6 +589,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
                   .join('; ');
               if (cookieStr.isNotEmpty) {
                 await MiruRequest.setCookie(cookieStr, targetSite);
+                _closeWindowsWebview(webview);
                 if (!completer.isCompleted) {
                   completer.complete(cookieStr);
                 }
@@ -486,7 +601,10 @@ if (!navigator.languages || navigator.languages.length === 0) {
       );
       return completer.future.timeout(
         const Duration(minutes: 5),
-        onTimeout: () => null,
+        onTimeout: () {
+          _closeWindowsWebview(webview);
+          return null;
+        },
       );
     }
     if (InAppWebViewPlatform.instance == null) {

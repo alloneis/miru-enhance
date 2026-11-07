@@ -1,0 +1,70 @@
+You are an expert Flutter/Dart developer.
+TASK: Fix URL concatenation bug and external/builtin browser launching in miru-ehence.
+
+BUG REPORTS:
+1. In `lib/controllers/detail_controller.dart`:
+   - In the `MainController.setAcitons` `pop_expand` IconButton:
+     Currently: `webview.launchWebview(extension!.webSite + url, ...)`
+     BUG: When `url` is an absolute URL (e.g. "https://github.com/trending"), it concatenates `extension!.webSite` ("https://www.google.com") with `url`, causing WebView2 to open "https://www.google.comhttps://github.com/trending" with host "www.google.comhttps" resulting in "Hmmm... can't reach this page".
+     FIX:
+     Compute targetUrl safely:
+     ```dart
+     final targetUrl = (url.startsWith('http://') || url.startsWith('https://'))
+         ? url
+         : extension!.webSite + url;
+     ```
+     Launch webview with `targetUrl`.
+     In `onNavigation(navUrl)`:
+     ```dart
+     final targetUri = Uri.tryParse(targetUrl);
+     final navUri = Uri.tryParse(navUrl);
+     if (targetUri != null && navUri != null && navUri.host != targetUri.host) {
+       return false;
+     }
+     webview.getCookies(navUrl).then((value) {
+       var cookies = '';
+       value.forEach((key, value) {
+         cookies += '$key=$value;';
+       });
+       MiruRequest.setCookie(cookies, targetUrl);
+     });
+     return false;
+     ```
+
+2. In `lib/data/services/extension_service.dart`:
+   - In `jsOpenBrowser(dynamic args)`:
+     BUG: When invoked from QuickJS runtime via `sendMessage("openBrowser", JSON.stringify([url, options]))`, `args` arrives as a raw JSON String (`args is String`), NOT a List!
+     Currently `jsOpenBrowser` does `if (args is List) ... else if (args is String) { targetUrl = args; }`, which assigns the entire JSON string `["https://...", {"external": true}]` as the `targetUrl`, and completely fails to parse `isExternal`.
+     FIX:
+     Parse `args` if it is a String:
+     ```dart
+     dynamic parsed = args;
+     if (args is String) {
+       try {
+         parsed = jsonDecode(args);
+       } catch (_) {}
+     }
+     String targetUrl = '';
+     bool isExternal = false;
+     if (parsed is List && parsed.isNotEmpty) {
+       targetUrl = parsed[0]?.toString() ?? '';
+       if (parsed.length > 1 && parsed[1] is Map) {
+         isExternal = (parsed[1] as Map)['external'] == true;
+       }
+     } else if (parsed is String) {
+       targetUrl = parsed;
+     }
+     if (targetUrl.isEmpty) {
+       targetUrl = extension.webSite;
+     } else if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+       targetUrl = extension.webSite + targetUrl;
+     }
+     ```
+
+3. In `lib/data/services/browser_web_view_service.dart`:
+   - In `openBrowser`:
+     When `external == true`:
+     On Windows, first check if Google Chrome exists at `r"C:\Program Files\Google\Chrome\Application\chrome.exe"`. If so, launch Chrome using `Process.start(chromePath, [url])`. If not or on failure, launch via `Process.start('cmd', ['/c', 'start', '', url], runInShell: true)`. Finally fallback to `launchUrl(uri, mode: LaunchMode.externalApplication)`.
+     This guarantees external browser launching works 100% on Windows.
+
+Run static analysis check `dart analyze --fatal-warnings` to ensure 0 errors and 0 warnings.
