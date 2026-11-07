@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         爱看机器人 (Ikanbot)
-// @version      v0.1.0
+// @version      v0.1.1
 // @author       MiruDev
 // @lang         zh
 // @license      MIT
@@ -8,7 +8,7 @@
 // @package      com.ikanbot
 // @type         bangumi
 // @webSite      https://www.ikanbot.com
-// @description  爱看机器人影视聚合检索与多线路在线播放源解析
+// @description  爱看机器人影视聚合检索与多线路在线播放源解析 (支持 Cloudflare 盾交互通关与多线路版本分集)
 // ==/MiruExtension==
 
 const BASE_URL = 'https://www.ikanbot.com';
@@ -27,6 +27,22 @@ function cleanText(text) {
     .replace(/&#0*39;/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * 判断 HTML 是否包含 Cloudflare Managed Challenge / Turnstile / WAF 拦截特征
+ */
+function looksChallenged(html) {
+  if (!html || typeof html !== 'string') return true;
+  const s = html.toLowerCase();
+  return (
+    s.includes('challenges.cloudflare.com') ||
+    s.includes('just a moment') ||
+    s.includes('attention required') ||
+    s.includes('cf-browser-verification') ||
+    s.includes('turnstile') ||
+    s.includes('_cf_chl_opt')
+  );
 }
 
 /**
@@ -57,31 +73,108 @@ function getTks(currentId, eToken) {
   return result.join('');
 }
 
+/**
+ * 鲁棒解析各线路 resData（支持标准 JSON、双重转义字符串与 JS 对象字面量）
+ */
+function parseResData(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'object' && raw !== null) return [raw];
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (!s) return [];
+    try {
+      const parsed = JSON.parse(s);
+      if (Array.isArray(parsed)) return parsed;
+      if (typeof parsed === 'object' && parsed !== null) return [parsed];
+      if (typeof parsed === 'string') return parseResData(parsed);
+    } catch (_) {}
+    try {
+      const evaluated = Function('"use strict"; return (' + s + ');')();
+      if (Array.isArray(evaluated)) return evaluated;
+      if (typeof evaluated === 'object' && evaluated !== null) return [evaluated];
+    } catch (_) {}
+  }
+  return [];
+}
+
 export default class extends Extension {
   async load() {
     console.log('[Ikanbot] 爱看机器人扩展已就绪');
   }
 
-  async latest(page) {
-    const p = page || 1;
-    const url = `${BASE_URL}/hot/index-tv-热门.html`;
+  /**
+   * 统一网络请求封装：支持普通请求、Cloudflare 盾拦截自动调起人机验证窗口通关
+   */
+  async _fetchHtml(url, options = {}) {
+    const targetUrl = (url.startsWith('http://') || url.startsWith('https://'))
+      ? url
+      : `${BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+
     let html = '';
     try {
-      html = await this.request(url, {
+      html = await this.request(targetUrl, {
         headers: {
           'User-Agent': DEFAULT_UA,
-          Referer: BASE_URL,
+          Referer: options.referer || BASE_URL,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
         },
       });
     } catch (e) {
-      console.log(`[Ikanbot] latest 直接请求失败，尝试浏览器渲染: ${e}`);
+      console.log(`[Ikanbot] request 请求异常: ${e}`);
+    }
+
+    // 检查是否遭遇 Cloudflare 挑战
+    if (looksChallenged(html)) {
+      console.log('[Ikanbot] 检测到 Cloudflare 盾拦截，尝试调起客户端人机验证...');
       try {
-        const rendered = await this.browserRender(url, { timeoutMs: 12000 });
-        html = rendered && rendered.html ? rendered.html : '';
+        if (typeof this.solveCaptcha === 'function') {
+          const res = await this.solveCaptcha(targetUrl, {
+            title: '爱看机器人 Cloudflare 安全验证',
+            baseSite: BASE_URL,
+          });
+          console.log(`[Ikanbot] 人机验证结果: ${res && res.success ? '成功' : '完成'}`);
+        }
       } catch (err) {
-        console.log(`[Ikanbot] latest browserRender 也失败: ${err}`);
+        console.log(`[Ikanbot] solveCaptcha 忽略错误: ${err}`);
+      }
+
+      // 验证后再次请求页面
+      try {
+        html = await this.request(targetUrl, {
+          headers: {
+            'User-Agent': DEFAULT_UA,
+            Referer: options.referer || BASE_URL,
+          },
+        });
+      } catch (err2) {
+        console.log(`[Ikanbot] 验证后重试 request 异常: ${err2}`);
+      }
+
+      // 如果仍未通过，尝试使用 browserRender 补底
+      if (looksChallenged(html)) {
+        try {
+          console.log('[Ikanbot] 尝试使用 browserRender 渲染页面...');
+          const rendered = await this.browserRender(targetUrl, {
+            waitForSelector: options.waitForSelector || 'body',
+            timeoutMs: 15000,
+          });
+          if (rendered && rendered.html) {
+            html = rendered.html;
+          }
+        } catch (renderErr) {
+          console.log(`[Ikanbot] browserRender 渲染失败: ${renderErr}`);
+        }
       }
     }
+
+    return html || '';
+  }
+
+  async latest(page) {
+    const p = page || 1;
+    const url = `${BASE_URL}/hot/index-tv-热门.html`;
+    const html = await this._fetchHtml(url, { referer: BASE_URL, waitForSelector: '.media' });
 
     const items = this._parseMediaList(html);
     if (items.length === 0) {
@@ -105,27 +198,7 @@ export default class extends Extension {
     const searchUrl = `${BASE_URL}/search?q=${encodeURIComponent(keyword)}${p > 1 ? `&p=${p}` : ''}`;
     console.log(`[Ikanbot] 搜索请求: ${searchUrl}`);
 
-    let html = '';
-    try {
-      html = await this.request(searchUrl, {
-        headers: {
-          'User-Agent': DEFAULT_UA,
-          Referer: BASE_URL,
-        },
-      });
-    } catch (e) {
-      console.log(`[Ikanbot] search 请求失败，回退到 browserRender: ${e}`);
-      try {
-        const rendered = await this.browserRender(searchUrl, {
-          waitForSelector: '.media',
-          timeoutMs: 15000,
-        });
-        html = rendered && rendered.html ? rendered.html : '';
-      } catch (err) {
-        console.log(`[Ikanbot] browserRender 异常: ${err}`);
-      }
-    }
-
+    const html = await this._fetchHtml(searchUrl, { referer: BASE_URL, waitForSelector: '.media' });
     const items = this._parseMediaList(html);
     if (items.length === 0) {
       items.push({
@@ -200,24 +273,7 @@ export default class extends Extension {
       : `${BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
 
     console.log(`[Ikanbot] 获取详情与解析播放源: ${targetUrl}`);
-
-    let html = '';
-    try {
-      html = await this.request(targetUrl, {
-        headers: {
-          'User-Agent': DEFAULT_UA,
-          Referer: BASE_URL,
-        },
-      });
-    } catch (e) {
-      console.log(`[Ikanbot] detail 请求失败，回退到 browserRender: ${e}`);
-      try {
-        const rendered = await this.browserRender(targetUrl, { timeoutMs: 15000 });
-        html = rendered && rendered.html ? rendered.html : '';
-      } catch (err) {
-        console.log(`[Ikanbot] browserRender 失败: ${err}`);
-      }
-    }
+    let html = await this._fetchHtml(targetUrl, { referer: BASE_URL, waitForSelector: '#current_id' });
 
     // 1. 提取视频 ID
     let currentId = '';
@@ -238,7 +294,15 @@ export default class extends Extension {
       eToken = tokenMatch[1].trim();
     }
 
-    // 3. 提取标题与描述
+    // 3. 提取 mtype（电影为 1，电视剧为 2，默认 2）
+    let mtype = '2';
+    const mtypeMatch = /id=["']mtype["']\s+value=["']([^"']+)["']/i.exec(html) ||
+      /value=["']([^"']+)["']\s+id=["']mtype["']/i.exec(html);
+    if (mtypeMatch && mtypeMatch[1]) {
+      mtype = mtypeMatch[1].trim();
+    }
+
+    // 4. 提取标题与描述
     let title = '影视播放';
     const titleMatch = /id=["']video_title["'][^>]*>([\s\S]*?)<\/h1>/i.exec(html) ||
       /<title>([\s\S]*?)<\/title>/i.exec(html);
@@ -267,12 +331,12 @@ export default class extends Extension {
 
     const episodes = [];
 
-    // 4. 调用逆向算法计算 v_tks 并请求播放源 API
+    // 5. 调用逆向算法计算 v_tks 并请求播放源 API
     if (currentId && eToken) {
       const vTks = getTks(currentId, eToken);
       console.log(`[Ikanbot] 逆向计算 Token 成功: ${vTks}`);
 
-      const apiUrl = `${BASE_URL}/api/getResN?videoId=${encodeURIComponent(currentId)}&mtype=2&token=${encodeURIComponent(vTks)}`;
+      const apiUrl = `${BASE_URL}/api/getResN?videoId=${encodeURIComponent(currentId)}&mtype=${encodeURIComponent(mtype)}&token=${encodeURIComponent(vTks)}`;
       let apiJsonStr = '';
 
       try {
@@ -281,6 +345,7 @@ export default class extends Extension {
             'User-Agent': DEFAULT_UA,
             Referer: targetUrl,
             Accept: 'application/json, text/javascript, */*; q=0.01',
+            'X-Requested-With': 'XMLHttpRequest',
           },
         });
       } catch (apiErr) {
@@ -295,44 +360,62 @@ export default class extends Extension {
 
           for (let i = 0; i < list.length; i++) {
             const lineItem = list[i];
-            let subList = [];
-            try {
-              subList = typeof lineItem.resData === 'string' ? JSON.parse(lineItem.resData) : lineItem.resData;
-            } catch (_) {}
+            const subList = parseResData(lineItem.resData);
+            if (!subList || subList.length === 0) continue;
 
-            if (subList && !Array.isArray(subList) && typeof subList === 'object') {
-              subList = [subList];
-            }
-            if (!Array.isArray(subList)) continue;
+            for (let j = 0; j < subList.length; j++) {
+              const sub = subList[j];
+              const rawFlag = sub.flag ? String(sub.flag).trim().toUpperCase() : '';
+              const newName = sub.newName ? String(sub.newName).trim() : '';
+              const lineIndex = i + 1;
 
-            for (const sub of subList) {
-              const flagName = sub.flag ? String(sub.flag).toUpperCase() : `线路 ${i + 1}`;
-              const rawUrlData = String(sub.url || '');
+              // 组合清晰的线路标题，支持区分重复线路与多语言/清晰度版本（如：线路 1 - TYM3U8 [国语]）
+              let lineTitle = `线路 ${lineIndex}`;
+              if (rawFlag) lineTitle += ` - ${rawFlag}`;
+              if (newName && isNaN(newName)) lineTitle += ` [${newName}]`;
+
+              const rawUrlData = String(sub.url || '').trim();
+              if (!rawUrlData) continue;
+
               const epSegments = rawUrlData.split('#').filter(Boolean);
               const urls = [];
 
-              for (const seg of epSegments) {
+              for (let k = 0; k < epSegments.length; k++) {
+                const seg = epSegments[k].trim();
+                if (!seg) continue;
                 const parts = seg.split('$');
+                let epName = '';
+                let epPlayUrl = '';
+
                 if (parts.length >= 2) {
-                  const epName = parts[0].trim();
-                  const epPlayUrl = parts[1].trim();
-                  if (epPlayUrl) {
-                    urls.push({
-                      name: epName || `第 ${urls.length + 1} 集`,
-                      url: epPlayUrl,
-                    });
-                  }
-                } else if (parts.length === 1 && parts[0].trim()) {
-                  urls.push({
-                    name: `第 ${urls.length + 1} 集`,
-                    url: parts[0].trim(),
-                  });
+                  epName = parts[0].trim();
+                  epPlayUrl = parts.slice(1).join('$').trim();
+                } else {
+                  epPlayUrl = parts[0].trim();
+                  epName = `第 ${k + 1} 集`;
                 }
+
+                if (!epPlayUrl) continue;
+
+                // 如果存在 newName（如 "国语"），且原始名称为 "HD" 等泛指名称，优化为包含版本名称
+                let displayName = epName;
+                if (newName && isNaN(newName)) {
+                  if (epName.toUpperCase() === 'HD' || epName.toUpperCase() === 'BD' || epName === '正片') {
+                    displayName = `${newName} (${epName})`;
+                  } else if (!epName.includes(newName)) {
+                    displayName = `${epName} [${newName}]`;
+                  }
+                }
+
+                urls.push({
+                  name: displayName,
+                  url: epPlayUrl,
+                });
               }
 
               if (urls.length > 0) {
                 episodes.push({
-                  title: `${flagName} (${urls.length} 集)`,
+                  title: `${lineTitle} (${urls.length} 集)`,
                   urls,
                 });
               }
@@ -375,6 +458,10 @@ export default class extends Extension {
     return {
       type: isHls ? 'hls' : 'mp4',
       url: targetUrl,
+      headers: {
+        'User-Agent': DEFAULT_UA,
+        Referer: `${BASE_URL}/`,
+      },
     };
   }
 }

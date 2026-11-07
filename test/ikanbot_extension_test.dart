@@ -17,10 +17,15 @@ class Extension {
     this.lastRequestUrl = '';
     this.requestHtml = '';
     this.mockRoutes = {};
+    this.captchaInvoked = false;
   }
   async load() {}
   async getSetting(key) { return ''; }
   async registerSetting(settings) { return true; }
+  async solveCaptcha(url, options) {
+    this.captchaInvoked = true;
+    return { success: true, cookies: 'cf_clearance=cleared; ipLoc=TW', finalUrl: url };
+  }
   async request(url, options) {
     this.lastRequestUrl = url;
     if (this.mockRoutes) {
@@ -50,7 +55,7 @@ void main() {
       final ext = ExtensionUtils.parseExtension(script);
 
       expect(ext.name, '爱看机器人 (Ikanbot)');
-      expect(ext.version, 'v0.1.0');
+      expect(ext.version, 'v0.1.1');
       expect(ext.author, 'MiruDev');
       expect(ext.lang, 'zh');
       expect(ext.license, 'MIT');
@@ -225,6 +230,7 @@ void main() {
 <body>
   <input type="hidden" id="current_id" value="384888"/>
   <input type="hidden" id="e_token" value="itf95014cdbvd5caf7969koh72c789c8uls4f313d58"/>
+  <input type="hidden" id="mtype" value="2"/>
   <h1 id="video_title">庆余年 第二季-免费在线观看</h1>
   <img class="cover" data-src="https://img.ikanbot.com/cover/384888.jpg"/>
   <h3 class="meta">导演: 孙皓</h3>
@@ -287,7 +293,8 @@ void main() {
       expect(episodes.length, 2);
 
       // Line 1: 极速线路
-      expect(episodes[0]['title'], '极速线路 (2 集)');
+      expect(episodes[0]['title'], contains('线路 1 - 极速线路'));
+      expect(episodes[0]['title'], contains('2 集'));
       final urls1 = (episodes[0]['urls'] as List).cast<Map<String, dynamic>>();
       expect(urls1.length, 2);
       expect(urls1[0]['name'], '第01集');
@@ -296,13 +303,162 @@ void main() {
       expect(urls1[1]['url'], 'https://vv.jisuzyv.com/play/02.m3u8');
 
       // Line 2: 量子线路
-      expect(episodes[1]['title'], '量子线路 (3 集)');
+      expect(episodes[1]['title'], contains('线路 1 - 量子线路'));
+      expect(episodes[1]['title'], contains('3 集'));
       final urls2 = (episodes[1]['urls'] as List).cast<Map<String, dynamic>>();
       expect(urls2.length, 3);
       expect(urls2[0]['name'], '第01集');
       expect(urls2[0]['url'], 'https://lz.example.com/play/01.m3u8');
       expect(urls2[2]['name'], '第03集');
       expect(urls2[2]['url'], 'https://lz.example.com/play/03.m3u8');
+    });
+
+    test('parses movie resData with newName Mandarin/Cantonese audio tracks correctly', () async {
+      final script = File(projectScriptPath).readAsStringSync();
+      final runtime = _createRuntime(script);
+      addTearDown(runtime.dispose);
+
+      const detailHtml = '''
+<!DOCTYPE html>
+<html>
+<head><title>热辣滚烫-免费在线观看-爱看机器人</title></head>
+<body>
+  <input type="hidden" id="current_id" value="20772177"/>
+  <input type="hidden" id="e_token" value="itf95014cdbvd5caf7969koh72c789c8uls4f313d58"/>
+  <input type="hidden" id="mtype" value="1"/>
+  <h1 id="video_title">热辣滚烫-免费在线观看</h1>
+</body>
+</html>
+''';
+
+      // User's exact JSON resources provided in the prompt
+      final apiResponseJson = jsonEncode({
+        'state': 1,
+        'message': 'success',
+        'data': {
+          'list': [
+            {
+              'siteId': 89,
+              'id': 20772177,
+              'resData':
+                  '[{"flag":"tym3u8","url":"HD\$https://tyyszywvod1.com/videos/202602/08/6988813e51e70a99a268d048/eg1ad1/index.m3u8","newName":"国语"}]',
+            },
+            {
+              'siteId': 89,
+              'id': 20773558,
+              'resData':
+                  '[{"flag":"tym3u8","url":"HD\$https://tyyszywvod1.com/videos/202602/09/6988816851e70a99a268d049/0e0933/index.m3u8"}]',
+            },
+          ],
+        },
+      });
+
+      runtime.evaluate('''
+        var movieDone = null;
+        var movieErr = null;
+        var inst = new IkanbotExtension();
+        inst.mockRoutes = {
+          '/play/20772177': ${jsonEncode(detailHtml)},
+          '/api/getResN': ${jsonEncode(apiResponseJson)}
+        };
+        inst.detail('/play/20772177')
+          .then(function(res) { movieDone = JSON.stringify(res); })
+          .catch(function(e) { movieErr = String(e); });
+      ''');
+
+      final resultJson = await _awaitJsResult(
+        runtime,
+        resultVar: 'movieDone',
+        errorVar: 'movieErr',
+      );
+      final detail = jsonDecode(resultJson as String) as Map<String, dynamic>;
+
+      final episodes = (detail['episodes'] as List).cast<Map<String, dynamic>>();
+      expect(episodes.length, 2);
+
+      // Line 1: contains Mandarin track
+      expect(episodes[0]['title'], contains('线路 1 - TYM3U8 [国语]'));
+      expect(episodes[0]['title'], contains('1 集'));
+      final urls1 = (episodes[0]['urls'] as List).cast<Map<String, dynamic>>();
+      expect(urls1.length, 1);
+      expect(urls1[0]['name'], '国语 (HD)');
+      expect(urls1[0]['url'], 'https://tyyszywvod1.com/videos/202602/08/6988813e51e70a99a268d048/eg1ad1/index.m3u8');
+
+      // Line 2: default HD track
+      expect(episodes[1]['title'], contains('线路 2 - TYM3U8'));
+      expect(episodes[1]['title'], contains('1 集'));
+      final urls2 = (episodes[1]['urls'] as List).cast<Map<String, dynamic>>();
+      expect(urls2.length, 1);
+      expect(urls2[0]['name'], 'HD');
+      expect(urls2[0]['url'], 'https://tyyszywvod1.com/videos/202602/09/6988816851e70a99a268d049/0e0933/index.m3u8');
+    });
+
+    test('detects Cloudflare shield and invokes solveCaptcha to clear challenge', () async {
+      final script = File(projectScriptPath).readAsStringSync();
+      final runtime = _createRuntime(script);
+      addTearDown(runtime.dispose);
+
+      const cfChallengeHtml = '''
+<!DOCTYPE html>
+<html>
+<head><title>Attention Required! | Cloudflare</title></head>
+<body>
+  <div id="cf-challenge">
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+    <span>Please complete the security check to proceed.</span>
+  </div>
+</body>
+</html>
+''';
+
+      const realDetailHtml = '''
+<!DOCTYPE html>
+<html>
+<head><title>庆余年 第二季-免费在线观看</title></head>
+<body>
+  <input type="hidden" id="current_id" value="384888"/>
+  <input type="hidden" id="e_token" value="itf95014cdbvd5caf7969koh72c789c8uls4f313d58"/>
+  <input type="hidden" id="mtype" value="2"/>
+  <h1 id="video_title">庆余年 第二季</h1>
+</body>
+</html>
+''';
+
+      runtime.evaluate('''
+        var cfDone = null;
+        var cfErr = null;
+        var inst = new IkanbotExtension();
+        inst.requestCallCount = 0;
+        inst.request = async function(url, options) {
+          inst.requestCallCount++;
+          if (url.indexOf('/play/384888') >= 0) {
+            if (inst.requestCallCount === 1) {
+              return ${jsonEncode(cfChallengeHtml)};
+            } else {
+              return ${jsonEncode(realDetailHtml)};
+            }
+          }
+          if (url.indexOf('/api/getResN') >= 0) {
+            return JSON.stringify({ state: 1, data: { list: [] } });
+          }
+          return '';
+        };
+
+        inst.detail('/play/384888')
+          .then(function(res) { cfDone = JSON.stringify(res); })
+          .catch(function(e) { cfErr = String(e); });
+      ''');
+
+      final resultJson = await _awaitJsResult(
+        runtime,
+        resultVar: 'cfDone',
+        errorVar: 'cfErr',
+      );
+      final detail = jsonDecode(resultJson as String) as Map<String, dynamic>;
+
+      expect(detail['title'], '庆余年 第二季');
+      final captchaCalled = runtime.evaluate('inst.captchaInvoked').rawResult;
+      expect(captchaCalled, isTrue);
     });
 
     test('detail provides fallback episode when page has no tokens', () async {
@@ -362,6 +518,8 @@ void main() {
 
       expect(watchResult['type'], 'hls');
       expect(watchResult['url'], 'https://vv.jisuzyv.com/play/01.m3u8');
+      expect(watchResult['headers'], isNotNull);
+      expect(watchResult['headers']['Referer'], 'https://www.ikanbot.com/');
     });
 
     test('identifies MP4 stream correctly', () async {
@@ -388,6 +546,8 @@ void main() {
 
       expect(watchResult['type'], 'mp4');
       expect(watchResult['url'], 'https://cdn.example.com/video/sample.mp4');
+      expect(watchResult['headers'], isNotNull);
+      expect(watchResult['headers']['Referer'], 'https://www.ikanbot.com/');
     });
   });
 }

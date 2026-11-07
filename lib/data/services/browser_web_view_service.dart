@@ -489,9 +489,17 @@ if (!navigator.languages || navigator.languages.length === 0) {
             final isInitialNavigation = !sawInitialNavigation;
             sawInitialNavigation = true;
             final keyword = finishUrlKeyword;
-            final shouldFinish = keyword != null && keyword.isNotEmpty
-                ? navUrl.contains(keyword)
-                : !isInitialNavigation;
+
+            // Never abort/close the WebView when loading Cloudflare challenge workers, iframes, or blobs.
+            final isChallengeDomain =
+                navUrl.contains('challenges.cloudflare.com') ||
+                navUrl.contains('/cdn-cgi/challenge-platform/') ||
+                navUrl.startsWith('blob:');
+
+            final shouldFinish = !isChallengeDomain &&
+                (keyword != null && keyword.isNotEmpty
+                    ? navUrl.contains(keyword)
+                    : !isInitialNavigation);
             if (shouldFinish && !completer.isCompleted) {
               webview.getCookies(navUrl).then((cookieMap) async {
                 final cookieStr = cookieMap.entries
