@@ -13,6 +13,7 @@ import 'package:miru_app/utils/application.dart';
 import 'package:miru_app/utils/i18n.dart';
 import 'package:miru_app/utils/layout.dart';
 import 'package:miru_app/utils/miru_storage.dart';
+import 'package:miru_app/utils/node_bridge.dart';
 import 'package:window_manager/window_manager.dart';
 
 class DesktopMainPage extends StatefulWidget {
@@ -40,6 +41,9 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
     if (MiruStorage.getSetting(SettingKey.autoCheckUpdate)) {
       ApplicationUtils.checkUpdate(context);
     }
+    // Intercept the native close signal so the Node sidecar can be shut down
+    // gracefully before the window (and the process) is destroyed.
+    windowManager.setPreventClose(true);
     windowManager.addListener(this);
     super.initState();
   }
@@ -182,6 +186,12 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
         "${value.dx},${value.dy}",
       );
     });
+  }
+
+  @override
+  void onWindowClose() async {
+    await NodeBridge.instance.shutdown();
+    await windowManager.destroy();
   }
 }
 

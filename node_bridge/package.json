@@ -1,0 +1,23 @@
+{
+  "name": "miru-node-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Loopback JSON-RPC sidecar that powers vm.exec/vm.eval, TLS-impersonated fetches, and real-browser rendering for Miru extensions.",
+  "type": "commonjs",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "self-check": "node index.js --self-test"
+  },
+  "dependencies": {
+    "crypto-js": "4.2.0",
+    "esbuild": "0.25.0",
+    "impit": "0.14.8",
+    "linkedom": "0.18.9",
+    "proxy-chain": "3.0.1",
+    "puppeteer-real-browser": "1.4.4"
+  }
+}

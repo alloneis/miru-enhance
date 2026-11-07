@@ -32,6 +32,11 @@ migrate_working_dir/
 .pub/
 /build/
 
+# Node sidecar bridge
+node_bridge/node_modules/
+node_bridge/runtime/
+node_bridge/*.log
+
 # Symbolication related
 app.*.symbols
 

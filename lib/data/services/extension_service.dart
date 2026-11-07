@@ -11,6 +11,7 @@ import 'package:miru_app/data/services/extension_jscore_plugin.dart';
 import 'package:miru_app/data/services/js_env_service.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_storage.dart';
+import 'package:miru_app/utils/node_bridge.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
@@ -390,6 +391,18 @@ class ExtensionService {
       });
     }
 
+    /// Forwards `Extension.nodeCall(action, payload)` (and its `execJs` /
+    /// `evalNode` helpers) to the authenticated Node sidecar. The resolved
+    /// JSON-RPC result is converted back into a JS promise by flutter_js.
+    Future<dynamic> jsNodeCall(dynamic args) async {
+      final list = args is List ? args : const <dynamic>[];
+      final action = list.isNotEmpty ? list[0]?.toString() ?? '' : '';
+      final payload = list.length > 1 && list[1] is Map
+          ? Map<String, dynamic>.from(list[1] as Map)
+          : <String, dynamic>{};
+      return await NodeBridge.instance.call(action, payload);
+    }
+
     runtime.onMessage('getSetting', (dynamic args) => jsGetMessage(args));
     // 日志
     runtime.onMessage('log', (args) => jsLog(args));
@@ -399,6 +412,8 @@ class ExtensionService {
     runtime.onMessage('openBrowser', (args) => jsOpenBrowser(args));
     runtime.onMessage('browserRender', (args) => jsBrowserRender(args));
     runtime.onMessage('solveCaptcha', (args) => jsSolveCaptcha(args));
+    // Node.js sidecar RPC bridge (vm.exec / vm.eval / tlsFetch / ...)
+    runtime.onMessage('nodeCall', (args) => jsNodeCall(args));
     // 设置
     runtime.onMessage('registerSetting', (args) => jsRegisterSetting(args));
     // 清理扩展设置
@@ -436,6 +451,7 @@ class ExtensionService {
       handleDartBridge('openBrowser$className', jsOpenBrowser);
       handleDartBridge('browserRender$className', jsBrowserRender);
       handleDartBridge('solveCaptcha$className', jsSolveCaptcha);
+      handleDartBridge('nodeCall$className', jsNodeCall);
     }
     // 初始化运行扩展
     await _initRunExtension(content);
@@ -523,6 +539,17 @@ console.log = function (message) {
   }
   DartBridge.sendMessage("log$className", JSON.stringify([message.toString()]));
 };
+async function callNode(action, payload) {
+  const raw = await handlePromise(
+    "nodeCall$className",
+    JSON.stringify([action, payload || null])
+  );
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    return raw;
+  }
+}
 function miruResolveUrl(base, url) {
   const target = url == null ? "" : String(url);
   if (!target) {
@@ -633,6 +660,24 @@ class Extension {
       return message;
     }
   }
+  async nodeCall(action, payload) {
+    return await callNode(action, payload);
+  }
+  async execJs(code, fnName, args, options) {
+    return await callNode("vm.exec", {
+      code: code,
+      fnName: fnName,
+      args: args || [],
+      options: options || {}
+    });
+  }
+  async evalNode(code, params, options) {
+    return await callNode("vm.eval", {
+      code: code,
+      params: params || {},
+      options: options || {}
+    });
+  }
   async load() {}
 }
 async function handlePromise(channelName,message){
@@ -741,6 +786,12 @@ async function stringify(callback) {
             }
             sendMessage("log", JSON.stringify([message.toString()]));
           };
+          async function callNode(action, payload) {
+            return await sendMessage(
+              "nodeCall",
+              JSON.stringify([action, payload || null])
+            );
+          }
           function miruResolveUrl(base, url) {
             const target = url == null ? "" : String(url);
             if (!target) {
@@ -859,6 +910,24 @@ async function stringify(callback) {
               } catch (e) {
                 return res;
               }
+            }
+            async nodeCall(action, payload) {
+              return await callNode(action, payload);
+            }
+            async execJs(code, fnName, args, options) {
+              return await callNode("vm.exec", {
+                code: code,
+                fnName: fnName,
+                args: args || [],
+                options: options || {}
+              });
+            }
+            async evalNode(code, params, options) {
+              return await callNode("vm.eval", {
+                code: code,
+                params: params || {},
+                options: options || {}
+              });
             }
             async load() {}
           }
