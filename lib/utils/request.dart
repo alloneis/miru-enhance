@@ -97,7 +97,7 @@ class MiruRequest {
 
   static Future<String> getCookie(String url) async {
     final cookies = await _cookieJar.loadForRequest(Uri.parse(url));
-    return cookies.map((e) => e.toString()).join(';');
+    return cookies.map((e) => '${e.name}=${e.value}').join('; ');
   }
 
   static const Set<String> _setCookieAttributes = {
