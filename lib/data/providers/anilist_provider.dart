@@ -106,6 +106,7 @@ class AniListProvider {
     Map<String, dynamic>? varibale,
     required String queryString,
   }) async {
+    final context = currentContext;
     try {
       final response = await dio.post(
         apiUrl,
@@ -125,11 +126,12 @@ class AniListProvider {
                 .toLowerCase()
                 .contains("invalid token")) {
           Get.put(TrackingPageController()).anilistIsLogin.value = false;
-          // ignore: use_build_context_synchronously
-          showPlatformSnackbar(
-            context: currentContext,
-            content: "Anilist not login",
-          );
+          if (context.mounted) {
+            showPlatformSnackbar(
+              context: context,
+              content: "Anilist not login",
+            );
+          }
         }
         debugPrint("${e.response}");
       }

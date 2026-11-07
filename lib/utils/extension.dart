@@ -270,10 +270,8 @@ class ExtensionUtils {
       version.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '');
 
   static int _compareVersions(String a, String b) {
-    final aParts =
-        a.split('.').map((part) => int.tryParse(part) ?? 0).toList();
-    final bParts =
-        b.split('.').map((part) => int.tryParse(part) ?? 0).toList();
+    final aParts = a.split('.').map((part) => int.tryParse(part) ?? 0).toList();
+    final bParts = b.split('.').map((part) => int.tryParse(part) ?? 0).toList();
     final length =
         aParts.length > bParts.length ? aParts.length : bParts.length;
     for (var i = 0; i < length; i++) {
@@ -307,6 +305,39 @@ class ExtensionUtils {
       case ExtensionType.manga:
         return 'extension-type.comic'.i18n;
     }
+  }
+
+  /// Resolves [url] against [baseUrl] without corrupting absolute URLs.
+  ///
+  /// Absolute http(s) URLs are returned unchanged. Relative URLs are resolved
+  /// against the base using [Uri.resolve], which inserts the missing slash
+  /// when the base has no trailing slash (for example
+  /// `https://www.google.com` + `/search` -> `https://www.google.com/search`).
+  static String resolveUrl(String baseUrl, String url) {
+    final target = url.trim();
+    if (target.isEmpty) {
+      return baseUrl.trim();
+    }
+    if (target.startsWith('http://') || target.startsWith('https://')) {
+      final parsed = Uri.tryParse(target);
+      return parsed?.toString() ?? target;
+    }
+
+    final base = baseUrl.trim();
+    final baseUri = Uri.tryParse(base);
+    if (baseUri != null &&
+        (baseUri.scheme == 'http' || baseUri.scheme == 'https')) {
+      try {
+        return baseUri.resolve(target).toString();
+      } catch (_) {
+        // Fall through to the manual join below for malformed targets.
+      }
+    }
+
+    if (base.endsWith('/') || target.startsWith('/')) {
+      return '$base$target';
+    }
+    return '$base/$target';
   }
 
   static addLog(

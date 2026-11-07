@@ -79,7 +79,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     try {
       _isLoading = true;
       setState(() {});
-      late List<ExtensionListItem> data;
+      final List<ExtensionListItem> data;
       if (_keyWord.isEmpty && _filters == null) {
         data = await _runtime.latest(_page);
       } else {
@@ -95,12 +95,13 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       _data.addAll(data);
       _page++;
     } catch (e) {
-      // ignore: use_build_context_synchronously
-      showPlatformSnackbar(
-        context: context,
-        content: e.toString(),
-        severity: fluent.InfoBarSeverity.error,
-      );
+      if (mounted) {
+        showPlatformSnackbar(
+          context: context,
+          content: e.toString(),
+          severity: fluent.InfoBarSeverity.error,
+        );
+      }
       rethrow;
     } finally {
       _isLoading = false;

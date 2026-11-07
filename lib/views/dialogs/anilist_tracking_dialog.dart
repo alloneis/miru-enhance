@@ -405,7 +405,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
           } catch (e) {
             if (mounted) {
               showPlatformSnackbar(
-                context: context,
+                context: this.context,
                 content: e.toString(),
                 severity: fluent.InfoBarSeverity.error,
               );
@@ -413,7 +413,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
             }
           }
           if (mounted) {
-            Navigator.of(context).pop();
+            Navigator.of(this.context).pop();
           }
         },
       ),

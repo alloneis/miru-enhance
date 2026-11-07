@@ -60,6 +60,13 @@ if (!navigator.languages || navigator.languages.length === 0) {
 }
 ''';
 
+  /// Whether the headless `flutter_inappwebview` implementation can be used.
+  ///
+  /// Windows has no `flutter_inappwebview` platform implementation, so every
+  /// browser entry point must route through the desktop WebView2/Dio path.
+  static bool get _hasInAppWebViewPlatform =>
+      !Platform.isWindows && InAppWebViewPlatform.instance != null;
+
   Future<BrowserRenderResult> renderPage(
     String url, {
     Duration timeout = const Duration(seconds: 15),
@@ -77,7 +84,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
       );
     }
 
-    if (Platform.isWindows || InAppWebViewPlatform.instance == null) {
+    if (!_hasInAppWebViewPlatform) {
       return _renderPageWindows(
         url,
         timeout: timeout,
@@ -88,91 +95,103 @@ if (!navigator.languages || navigator.languages.length === 0) {
     }
 
     final completer = Completer<BrowserRenderResult>();
-    final headlessWebView = HeadlessInAppWebView(
-      initialSize: const Size(1280, 800),
-      initialUrlRequest: URLRequest(
-        url: WebUri(url),
-        headers: headers,
-      ),
-      initialSettings: InAppWebViewSettings(
-        userAgent: MiruStorage.getUASetting(),
-        javaScriptEnabled: true,
-        domStorageEnabled: true,
-        databaseEnabled: true,
-      ),
-      initialUserScripts: UnmodifiableListView<UserScript>([
-        UserScript(
-          source: stealthScript,
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+    final HeadlessInAppWebView headlessWebView;
+    try {
+      headlessWebView = HeadlessInAppWebView(
+        initialSize: const Size(1280, 800),
+        initialUrlRequest: URLRequest(
+          url: WebUri(url),
+          headers: headers,
         ),
-      ]),
-      onLoadStop: (controller, currentWebUri) async {
-        if (completer.isCompleted) {
-          return;
-        }
-        try {
-          if (waitForSelector != null && waitForSelector.isNotEmpty) {
-            await _waitForSelector(controller, waitForSelector, timeout);
-          } else {
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-          }
+        initialSettings: InAppWebViewSettings(
+          userAgent: MiruStorage.getUASetting(),
+          javaScriptEnabled: true,
+          domStorageEnabled: true,
+          databaseEnabled: true,
+        ),
+        initialUserScripts: UnmodifiableListView<UserScript>([
+          UserScript(
+            source: stealthScript,
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          ),
+        ]),
+        onLoadStop: (controller, currentWebUri) async {
           if (completer.isCompleted) {
             return;
           }
-          final result = await _extractResult(
-            controller: controller,
-            currentWebUri: currentWebUri,
-            originalUrl: url,
-            evaluateJs: evaluateJs,
-          );
-          if (!completer.isCompleted) {
-            completer.complete(result);
-          }
-        } catch (e) {
-          MiruLog.e('Failed to extract browser render result for $url: $e');
-          if (!completer.isCompleted) {
-            completer.complete(
-              BrowserRenderResult(
-                success: false,
-                html: '',
-                cookies: '',
-                currentUrl: currentWebUri?.toString() ?? url,
-                error: e.toString(),
-              ),
+          try {
+            if (waitForSelector != null && waitForSelector.isNotEmpty) {
+              await _waitForSelector(controller, waitForSelector, timeout);
+            } else {
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+            }
+            if (completer.isCompleted) {
+              return;
+            }
+            final result = await _extractResult(
+              controller: controller,
+              currentWebUri: currentWebUri,
+              originalUrl: url,
+              evaluateJs: evaluateJs,
             );
+            if (!completer.isCompleted) {
+              completer.complete(result);
+            }
+          } catch (e) {
+            MiruLog.e('Failed to extract browser render result for $url: $e');
+            if (!completer.isCompleted) {
+              completer.complete(
+                BrowserRenderResult(
+                  success: false,
+                  html: '',
+                  cookies: '',
+                  currentUrl: currentWebUri?.toString() ?? url,
+                  error: e.toString(),
+                ),
+              );
+            }
           }
-        }
-      },
-      onReceivedError: (controller, request, error) {
-        if (request.isForMainFrame == false || completer.isCompleted) {
-          return;
-        }
-        MiruLog.e(
-          'Failed to load $url: ${error.description} (${error.type})',
-        );
-        completer.complete(
-          BrowserRenderResult(
-            success: false,
-            html: '',
-            cookies: '',
-            currentUrl: request.url.toString(),
-            error: error.description,
-          ),
-        );
-      },
-    );
+        },
+        onReceivedError: (controller, request, error) {
+          if (request.isForMainFrame == false || completer.isCompleted) {
+            return;
+          }
+          MiruLog.e(
+            'Failed to load $url: ${error.description} (${error.type})',
+          );
+          completer.complete(
+            BrowserRenderResult(
+              success: false,
+              html: '',
+              cookies: '',
+              currentUrl: request.url.toString(),
+              error: error.description,
+            ),
+          );
+        },
+      );
+    } catch (e) {
+      MiruLog.e('Failed to create headless web view for $url: $e');
+      return _renderPageWindows(
+        url,
+        timeout: timeout,
+        waitForSelector: waitForSelector,
+        evaluateJs: evaluateJs,
+        headers: headers,
+      );
+    }
 
     try {
       await headlessWebView.run();
     } catch (e) {
       MiruLog.e('Failed to start headless web view for $url: $e');
       await _safeDispose(headlessWebView);
-      return BrowserRenderResult(
-        success: false,
-        html: '',
-        cookies: '',
-        currentUrl: url,
-        error: e.toString(),
+      return _renderPageWindows(
+        url,
+        timeout: timeout,
+        waitForSelector: waitForSelector,
+        evaluateJs: evaluateJs,
+        headers: headers,
       );
     }
 
@@ -195,12 +214,12 @@ if (!navigator.languages || navigator.languages.length === 0) {
     } catch (e) {
       MiruLog.e('Browser render failed for $url: $e');
       await _safeDispose(headlessWebView);
-      return BrowserRenderResult(
-        success: false,
-        html: '',
-        cookies: '',
-        currentUrl: url,
-        error: e.toString(),
+      return _renderPageWindows(
+        url,
+        timeout: timeout,
+        waitForSelector: waitForSelector,
+        evaluateJs: evaluateJs,
+        headers: headers,
       );
     }
   }
@@ -406,6 +425,12 @@ if (!navigator.languages || navigator.languages.length === 0) {
       );
       return completer.future;
     }
+    if (InAppWebViewPlatform.instance == null) {
+      MiruLog.e(
+        'solveCaptcha requires an InAppWebView platform implementation',
+      );
+      return null;
+    }
     if (context == null) {
       return null;
     }
@@ -454,6 +479,12 @@ if (!navigator.languages || navigator.languages.length === 0) {
         onTimeout: () => null,
       );
     }
+    if (InAppWebViewPlatform.instance == null) {
+      MiruLog.e(
+        'openLogin requires an InAppWebView platform implementation',
+      );
+      return null;
+    }
     return await Get.to<String>(
       () => AuthWebViewPage(
         initialUrl: url,
@@ -498,6 +529,21 @@ if (!navigator.languages || navigator.languages.length === 0) {
       final uri = Uri.tryParse(url);
       if (uri != null) {
         return await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+      return false;
+    }
+    if (!Platform.isWindows && InAppWebViewPlatform.instance == null) {
+      MiruLog.w(
+        'Built-in web view unavailable; falling back to external browser '
+        'for $url',
+      );
+      final uri = Uri.tryParse(url);
+      if (uri != null) {
+        try {
+          return await launchUrl(uri, mode: LaunchMode.externalApplication);
+        } catch (e) {
+          MiruLog.e('Failed to launch external browser for $url: $e');
+        }
       }
       return false;
     }

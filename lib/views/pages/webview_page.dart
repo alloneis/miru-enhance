@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:miru_app/data/services/extension_service.dart';
+import 'package:miru_app/utils/extension.dart';
 import 'package:miru_app/utils/miru_storage.dart';
 import 'package:webview_cookie_manager/webview_cookie_manager.dart';
 
@@ -18,7 +19,10 @@ class WebViewPage extends StatefulWidget {
 }
 
 class _WebViewPageState extends State<WebViewPage> {
-  late String url = widget.extensionRuntime.extension.webSite + widget.url;
+  late String url = ExtensionUtils.resolveUrl(
+    widget.extensionRuntime.extension.webSite,
+    widget.url,
+  );
   final cookieManager = WebviewCookieManager();
   late Uri loadUrl = Uri.parse(url);
 

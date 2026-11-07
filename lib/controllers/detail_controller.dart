@@ -20,6 +20,7 @@ import 'package:miru_app/utils/extension.dart';
 import 'package:miru_app/data/services/extension_service.dart';
 import 'package:miru_app/utils/external_player.dart';
 import 'package:miru_app/utils/i18n.dart';
+import 'package:miru_app/utils/json_safe.dart';
 import 'package:miru_app/utils/miru_storage.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:miru_app/views/widgets/messenger.dart';
@@ -81,10 +82,9 @@ class DetailPageController extends GetxController {
         onPressed: () async {
           final webview = FlutterWindowsWebview();
           await webview.setUA(MiruStorage.getUASetting());
-          final targetUrl = (url.startsWith('http://') ||
-                  url.startsWith('https://'))
-              ? url
-              : extension!.webSite + url;
+          final webSite = extension?.webSite ?? '';
+          final targetUrl =
+              webSite.isEmpty ? url : ExtensionUtils.resolveUrl(webSite, url);
           webview.launchWebview(
             targetUrl,
             WebviewOptions(
@@ -192,12 +192,19 @@ class DetailPageController extends GetxController {
 
   getDetail() async {
     if (_miruDetail != null) {
-      detail = ExtensionDetail.fromJson(
-        Map<String, dynamic>.from(
-          jsonDecode(_miruDetail!.data),
-        ),
-      );
-      getRemoteDeatil();
+      try {
+        final map = safeJsonObject(jsonDecode(_miruDetail!.data));
+        final title = safeJsonString(map['title']);
+        map['title'] = title.isEmpty ? (extension?.name ?? '') : title;
+        map['cover'] = map['cover']?.toString();
+        map['desc'] = map['desc']?.toString();
+        map['episodes'] = safeJsonEpisodeGroups(map['episodes']);
+        detail = ExtensionDetail.fromJson(map);
+        getRemoteDeatil();
+      } catch (_) {
+        // A malformed cached detail must not block the page; fetch it again.
+        await getRemoteDeatil();
+      }
     } else {
       await getRemoteDeatil();
     }

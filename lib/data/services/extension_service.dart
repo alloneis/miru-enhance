@@ -20,6 +20,7 @@ import 'package:flutter_js/flutter_js.dart';
 import 'package:miru_app/models/index.dart';
 import 'package:miru_app/data/services/database_service.dart';
 import 'package:miru_app/utils/extension.dart';
+import 'package:miru_app/utils/json_safe.dart';
 import 'package:miru_app/views/pages/auth_webview_page.dart';
 import 'package:miru_app/views/dialogs/captcha_challenge_dialog.dart';
 import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
@@ -250,15 +251,8 @@ class ExtensionService {
     }
 
     Future<String> jsOpenLogin(dynamic args) async {
-      final pathOrUrl = args[0] as String? ?? '';
-      String targetUrl;
-      if (pathOrUrl.startsWith('http')) {
-        targetUrl = pathOrUrl;
-      } else if (pathOrUrl.isEmpty) {
-        targetUrl = extension.webSite;
-      } else {
-        targetUrl = extension.webSite + pathOrUrl;
-      }
+      final pathOrUrl = args[0]?.toString() ?? '';
+      final targetUrl = ExtensionUtils.resolveUrl(extension.webSite, pathOrUrl);
 
       final cookie = await Get.to<String>(
         () => AuthWebViewPage(
@@ -292,12 +286,7 @@ class ExtensionService {
       } else if (parsed is String) {
         targetUrl = parsed;
       }
-      if (targetUrl.isEmpty) {
-        targetUrl = extension.webSite;
-      } else if (!targetUrl.startsWith('http://') &&
-          !targetUrl.startsWith('https://')) {
-        targetUrl = extension.webSite + targetUrl;
-      }
+      targetUrl = ExtensionUtils.resolveUrl(extension.webSite, targetUrl);
 
       final opened = await BrowserWebViewService.instance.openBrowser(
         Get.context,
@@ -312,7 +301,8 @@ class ExtensionService {
 
     jsBrowserRender(dynamic args) async {
       final argList = args is List ? args : <dynamic>[];
-      final url = argList.isNotEmpty ? argList[0]?.toString() ?? '' : '';
+      final rawUrl = argList.isNotEmpty ? argList[0]?.toString() ?? '' : '';
+      final url = ExtensionUtils.resolveUrl(extension.webSite, rawUrl);
       final rawOptions =
           argList.length > 1 ? argList[1] : const <String, dynamic>{};
       final options = rawOptions is Map
@@ -352,7 +342,8 @@ class ExtensionService {
 
     jsSolveCaptcha(dynamic args) async {
       final argList = args is List ? args : <dynamic>[];
-      final url = argList.isNotEmpty ? argList[0]?.toString() ?? '' : '';
+      final rawUrl = argList.isNotEmpty ? argList[0]?.toString() ?? '' : '';
+      final url = ExtensionUtils.resolveUrl(extension.webSite, rawUrl);
       final rawOptions =
           argList.length > 1 ? argList[1] : const <String, dynamic>{};
       final options = rawOptions is Map
@@ -532,6 +523,17 @@ console.log = function (message) {
   }
   DartBridge.sendMessage("log$className", JSON.stringify([message.toString()]));
 };
+function miruResolveUrl(base, url) {
+  const target = url == null ? "" : String(url);
+  if (!target) {
+    return base == null ? "" : String(base);
+  }
+  if (/^https?:\\/\\//i.test(target)) {
+    return target;
+  }
+  const root = (base == null ? "" : String(base)).replace(/\\/+\$/, "");
+  return target.charAt(0) === "/" ? root + target : root + "/" + target;
+}
 class Extension {
   package = "${extension.package}";
   name = "${extension.name}";
@@ -545,7 +547,7 @@ class Extension {
     options = options || {};
     options.headers = options.headers || {};
     const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
-    const targetUrl = ((url || "").startsWith("http://") || (url || "").startsWith("https://")) ? url : miruUrl + url;
+    const targetUrl = miruResolveUrl(miruUrl, url);
     options.method = options.method || "get";
     const message = await handlePromise("request$className",JSON.stringify([targetUrl, options,"${extension.package}"]));
     try {
@@ -611,7 +613,7 @@ class Extension {
     options = options || {};
     options.headers = options.headers || {};
     const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
-    const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+    const targetUrl = miruResolveUrl(miruUrl, url);
     const message = await handlePromise("browserRender$className", JSON.stringify([targetUrl, options]));
     try {
       return JSON.parse(message);
@@ -623,7 +625,7 @@ class Extension {
     options = options || {};
     options.headers = options.headers || {};
     const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
-    const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+    const targetUrl = miruResolveUrl(miruUrl, url);
     const message = await handlePromise("solveCaptcha$className", JSON.stringify([targetUrl, options]));
     try {
       return JSON.parse(message);
@@ -739,6 +741,17 @@ async function stringify(callback) {
             }
             sendMessage("log", JSON.stringify([message.toString()]));
           };
+          function miruResolveUrl(base, url) {
+            const target = url == null ? "" : String(url);
+            if (!target) {
+              return base == null ? "" : String(base);
+            }
+            if (/^https?:\\/\\//i.test(target)) {
+              return target;
+            }
+            const root = (base == null ? "" : String(base)).replace(/\\/+\$/, "");
+            return target.charAt(0) === "/" ? root + target : root + "/" + target;
+          }
           class Extension {
             package = "${extension.package}";
             name = "${extension.name}";
@@ -748,7 +761,7 @@ async function stringify(callback) {
               options = options || {};
               options.headers = options.headers || {};
               const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
-              const targetUrl = ((url || "").startsWith("http://") || (url || "").startsWith("https://")) ? url : miruUrl + url;
+              const targetUrl = miruResolveUrl(miruUrl, url);
               options.method = options.method || "get";
               const res = await sendMessage(
                 "request",
@@ -821,7 +834,7 @@ async function stringify(callback) {
               options = options || {};
               options.headers = options.headers || {};
               const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
-              const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+              const targetUrl = miruResolveUrl(miruUrl, url);
               const res = await sendMessage(
                 "browserRender",
                 JSON.stringify([targetUrl, options])
@@ -836,7 +849,7 @@ async function stringify(callback) {
               options = options || {};
               options.headers = options.headers || {};
               const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
-              const targetUrl = /^https?:\\/\\//i.test(url || "") ? url : miruUrl + url;
+              const targetUrl = miruResolveUrl(miruUrl, url);
               const res = await sendMessage(
                 "solveCaptcha",
                 JSON.stringify([targetUrl, options])
@@ -932,6 +945,62 @@ async function stringify(callback) {
     return headers;
   }
 
+  List<ExtensionListItem> _parseExtensionListItems(dynamic decoded) {
+    final items = <ExtensionListItem>[];
+    for (final raw in safeJsonList(decoded)) {
+      if (raw is! Map) {
+        continue;
+      }
+      final item = safeJsonObject(raw);
+      final title = safeJsonString(item['title']);
+      final url = safeJsonString(item['url']);
+      if (title.isEmpty && url.isEmpty) {
+        continue;
+      }
+      item['title'] = title;
+      item['url'] = url;
+      item['cover'] = item['cover']?.toString();
+      item['update'] = item['update']?.toString();
+      if (item.containsKey('headers')) {
+        item['headers'] = safeJsonStringMap(item['headers']);
+      }
+      items.add(ExtensionListItem.fromJson(item));
+    }
+    return items;
+  }
+
+  List<Map<String, dynamic>> _parseSubtitles(dynamic raw) {
+    final subtitles = <Map<String, dynamic>>[];
+    for (final rawSubtitle in safeJsonList(raw)) {
+      if (rawSubtitle is! Map) {
+        continue;
+      }
+      final subtitle = safeJsonObject(rawSubtitle);
+      subtitle['title'] = safeJsonString(subtitle['title']);
+      subtitle['url'] = safeJsonString(subtitle['url']);
+      subtitle['language'] = subtitle['language']?.toString();
+      subtitles.add(subtitle);
+    }
+    return subtitles;
+  }
+
+  List<Map<String, dynamic>> _parseRawNodes(dynamic raw) {
+    final nodes = <Map<String, dynamic>>[];
+    for (final rawNode in safeJsonList(raw)) {
+      if (rawNode is! Map) {
+        continue;
+      }
+      final node = safeJsonObject(rawNode);
+      node['type'] = safeJsonString(node['type']);
+      node['content'] = safeJsonString(node['content']);
+      if (node.containsKey('headers')) {
+        node['headers'] = safeJsonStringMap(node['headers']);
+      }
+      nodes.add(node);
+    }
+    return nodes;
+  }
+
   Future<List<ExtensionListItem>> latest(int page) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
@@ -947,13 +1016,7 @@ async function stringify(callback) {
         MiruLog.w('Failed to parse latest JSON: ${jsResult.stringResult} - $e');
         return <ExtensionListItem>[];
       }
-      if (decoded == null || decoded is! List) {
-        return <ExtensionListItem>[];
-      }
-      List<ExtensionListItem> result =
-          decoded.map<ExtensionListItem>((e) {
-        return ExtensionListItem.fromJson(e);
-      }).toList();
+      final result = _parseExtensionListItems(decoded);
       for (var element in result) {
         element.headers ??= await _defaultHeaders;
       }
@@ -979,13 +1042,7 @@ async function stringify(callback) {
         MiruLog.w('Failed to parse search JSON: ${jsResult.stringResult} - $e');
         return <ExtensionListItem>[];
       }
-      if (decoded == null || decoded is! List) {
-        return <ExtensionListItem>[];
-      }
-      List<ExtensionListItem> result =
-          decoded.map<ExtensionListItem>((e) {
-        return ExtensionListItem.fromJson(e);
-      }).toList();
+      final result = _parseExtensionListItems(decoded);
       for (var element in result) {
         element.headers ??= await _defaultHeaders;
       }
@@ -1010,13 +1067,40 @@ async function stringify(callback) {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(eval),
       );
-      Map<String, dynamic> result = jsonDecode(jsResult.stringResult);
-      return result.map(
-        (key, value) => MapEntry(
-          key,
-          ExtensionFilter.fromJson(value),
-        ),
-      );
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(jsResult.stringResult);
+      } catch (e) {
+        MiruLog.w(
+          'Failed to parse createFilter JSON: ${jsResult.stringResult} - $e',
+        );
+        return <String, ExtensionFilter>{};
+      }
+      final result = <String, ExtensionFilter>{};
+      if (decoded is! Map) {
+        return result;
+      }
+      decoded.forEach((key, value) {
+        if (value is! Map) {
+          return;
+        }
+        final item = safeJsonObject(value);
+        item['title'] = safeJsonString(item['title']);
+        item['min'] = safeJsonInt(item['min'], fallback: 0);
+        item['max'] = safeJsonInt(item['max'], fallback: 1);
+        item['default'] = safeJsonString(item['default']);
+        final rawOptions = item['options'];
+        item['options'] = rawOptions is Map
+            ? rawOptions.map<String, String>(
+                (optionKey, optionValue) => MapEntry(
+                  optionKey.toString(),
+                  optionValue?.toString() ?? '',
+                ),
+              )
+            : <String, String>{};
+        result[key.toString()] = ExtensionFilter.fromJson(item);
+      });
+      return result;
     });
   }
 
@@ -1034,12 +1118,15 @@ async function stringify(callback) {
         MiruLog.w('Failed to parse detail JSON: ${jsResult.stringResult} - $e');
         data = <String, dynamic>{};
       }
-      final map = data is Map
-          ? Map<String, dynamic>.from(data)
-          : <String, dynamic>{};
-      map['title'] ??= extension.name;
-      map['desc'] ??= '';
-      map['episodes'] ??= <dynamic>[];
+      final map = safeJsonObject(data);
+      final title = safeJsonString(map['title']);
+      map['title'] = title.isEmpty ? extension.name : title;
+      map['cover'] = map['cover']?.toString();
+      map['desc'] = map['desc']?.toString();
+      map['episodes'] = safeJsonEpisodeGroups(map['episodes']);
+      if (map.containsKey('headers')) {
+        map['headers'] = safeJsonStringMap(map['headers']);
+      }
       final result = ExtensionDetail.fromJson(map);
       result.headers ??= await _defaultHeaders;
       return result;
@@ -1060,24 +1147,37 @@ async function stringify(callback) {
         MiruLog.w('Failed to parse watch JSON: ${jsResult.stringResult} - $e');
         data = <String, dynamic>{};
       }
-      final map = data is Map
-          ? Map<String, dynamic>.from(data)
-          : <String, dynamic>{};
+      final map = safeJsonObject(data);
+      if (map.containsKey('headers')) {
+        map['headers'] = safeJsonStringMap(map['headers']);
+      }
 
       switch (extension.type) {
         case ExtensionType.bangumi:
-          map['type'] ??= 'hls';
-          map['url'] ??= url;
+          final watchType = safeJsonString(map['type']);
+          map['type'] =
+              watchType == 'hls' || watchType == 'mp4' || watchType == 'torrent'
+                  ? watchType
+                  : 'hls';
+          final watchUrl = safeJsonString(map['url']);
+          map['url'] = watchUrl.isEmpty ? url : watchUrl;
+          map['audioTrack'] = map['audioTrack']?.toString();
+          map['subtitles'] = _parseSubtitles(map['subtitles']);
           final result = ExtensionBangumiWatch.fromJson(map);
           result.headers ??= await _defaultHeaders;
           return result;
         case ExtensionType.manga:
-          map['urls'] ??= <dynamic>[];
+          map['urls'] = safeJsonList(map['urls'])
+              .map((e) => e?.toString() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList();
           final result = ExtensionMangaWatch.fromJson(map);
           result.headers ??= await _defaultHeaders;
           return result;
         default:
-          map['title'] ??= extension.name;
+          final title = safeJsonString(map['title']);
+          map['title'] = title.isEmpty ? extension.name : title;
+          map['subtitle'] = map['subtitle']?.toString();
           var content = map['content'];
           if (content == null) {
             map['content'] = <String>[];
@@ -1086,6 +1186,7 @@ async function stringify(callback) {
           } else {
             map['content'] = content.map((e) => e?.toString() ?? '').toList();
           }
+          map['rawNodes'] = _parseRawNodes(map['rawNodes']);
           final result = ExtensionFikushonWatch.fromJson(map);
           result.headers ??= await _defaultHeaders;
           return result;
