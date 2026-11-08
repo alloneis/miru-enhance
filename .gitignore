@@ -13,6 +13,9 @@ migrate_working_dir/
 
 # IntelliJ related
 *.txt
+!windows/CMakeLists.txt
+!windows/flutter/CMakeLists.txt
+!windows/flutter/runner/CMakeLists.txt
 *.iml
 *.ipr
 *.iws
