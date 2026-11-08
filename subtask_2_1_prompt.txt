@@ -1,52 +1,0 @@
-﻿You are an expert Flutter/Dart developer.
-TASK: Create lib/views/pages/auth_webview_page.dart for client-side login and cookie capture.
-
-Requirements:
-1. File path: lib/views/pages/auth_webview_page.dart
-2. Imports:
-   - package:flutter/material.dart
-   - package:flutter_inappwebview/flutter_inappwebview.dart
-   - package:get/get.dart
-   - package:miru_app/utils/miru_storage.dart
-   - package:miru_app/utils/request.dart
-   - package:miru_app/utils/log.dart
-3. Class AuthWebViewPage (StatefulWidget):
-   - Parameters:
-     - inal String initialUrl;
-     - inal String title;
-     - inal String? package;
-     - inal String? baseSite;
-     - inal void Function(String cookies)? onCookiesSaved;
-4. State implementation:
-   - Keep InAppWebViewController? webViewController;
-   - Track String currentUrl; (initialized with initialUrl)
-   - Track double progress = 0;
-   - Method Future<String> extractCookies():
-     - Use CookieManager.instance().getCookies(url: WebUri(currentUrl))
-     - Map to '=' and join with '; '
-     - Return cookie string
-   - Method Future<void> saveAndComplete():
-     - Extract cookies
-     - If non-empty:
-       - Determine target domain URL (use widget.baseSite ?? currentUrl)
-       - Call wait MiruRequest.setCookie(cookieStr, targetUrl)
-       - Call widget.onCookiesSaved?.call(cookieStr)
-     - Pop dialog/screen returning cookieStr (Get.back(result: cookieStr))
-   - UI:
-     - Scaffold with AppBar:
-       - Title: widget.title + subtitle showing currentUrl
-       - Leading: Back button
-       - Actions:
-         - Refresh button (reloads webview)
-         - Clear cookies button (calls CookieManager.instance().deleteAllCookies())
-         - Done/Check button (IconButton(icon: Icon(Icons.check), onPressed: saveAndComplete)) with tooltip 'Save and Complete'
-     - Body: Column with:
-       - LinearProgressIndicator if progress < 1.0
-       - Expanded InAppWebView:
-         - initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl))
-         - initialSettings: InAppWebViewSettings(userAgent: MiruStorage.getUASetting(), javaScriptEnabled: true, cacheEnabled: true, thirdPartyCookiesEnabled: true)
-         - onProgressChanged: updates progress
-         - onLoadStop: calls extractCookies() and updates currentUrl
-         - onUpdateVisitedHistory: updates currentUrl
-
-Write the complete code to lib/views/pages/auth_webview_page.dart. Ensure 0 analyzer errors.

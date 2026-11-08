@@ -1,19 +1,0 @@
-﻿You are an expert Flutter/Dart developer.
-TASK: Fix the static analysis errors in lib/utils/video_download_manager.dart.
-
-Here is the exact output from dart analyze --fatal-warnings:
-  error - lib\utils\video_download_manager.dart:277:21 - Undefined name 'utf8'. Try correcting the name to one that is defined, or defining the name. - undefined_identifier
-  error - lib\utils\video_download_manager.dart:509:48 - A nullable expression can't be used in a spread. Try checking that the value isn't 'null' before using it in a spread, or use a null-aware spread. - unchecked_use_of_nullable_value
-  error - lib\utils\video_download_manager.dart:514:5 - The name 'Response' is defined in the libraries 'package:dio/src/response.dart (via package:dio/dio.dart)' and 'package:get/get_connect/http/src/response/response.dart (via package:get/get.dart)'. Try using 'as prefix' for one of the import directives, or hiding the name from all but one of the imports. - ambiguous_import
-  error - lib\utils\video_download_manager.dart:581:21 - A value of type 'double' can't be assigned to a variable of type 'int'. Try changing the type of the variable, or casting the right-hand type to 'int'. - invalid_assignment
-  error - lib\utils\video_download_manager.dart:656:61 - The argument type 'Object' can't be assigned to the parameter type 'DioException'.  - argument_type_not_assignable
-
-Fix instructions:
-1. Add import 'dart:convert'; at the top of lib/utils/video_download_manager.dart.
-2. Hide Response from get import: import 'package:get/get.dart' hide Response;.
-3. In line 509, handle nullable headers: inal requestHeaders = <String, String>{if (task.headers != null) ...task.headers!};.
-4. Fix line 581: ensure types match (change variable type to int or use 	oInt() / ound() if appropriate).
-5. In line 656, check: if (cancelToken.isCancelled || (e is DioException && CancelToken.isCancel(e))) rethrow;.
-6. Run dart analyze --fatal-warnings to ensure zero errors and zero warnings remain.
-
-Apply the fix directly to lib/utils/video_download_manager.dart.
