@@ -108,7 +108,7 @@ async function doRender(params = {}) {
     const connected = await withTimeout(
       connect({
         headless: params.headless !== false,
-        turnstile: Boolean(params.turnstile),
+        turnstile: params.turnstile !== false,
         customConfig: chromePath ? { chromePath } : {},
         connectOption: {},
         proxy,
