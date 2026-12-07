@@ -1,9 +1,12 @@
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:miru_app/data/services/browser_web_view_service.dart';
 import 'package:miru_app/data/services/extension_service.dart';
 import 'package:miru_app/utils/extension.dart';
 import 'package:miru_app/utils/miru_storage.dart';
-import 'package:webview_cookie_manager/webview_cookie_manager.dart';
+import 'package:miru_app/utils/request.dart';
 
 class WebViewPage extends StatefulWidget {
   const WebViewPage({
@@ -19,50 +22,101 @@ class WebViewPage extends StatefulWidget {
 }
 
 class _WebViewPageState extends State<WebViewPage> {
-  late String url = ExtensionUtils.resolveUrl(
+  late final String url = ExtensionUtils.resolveUrl(
     widget.extensionRuntime.extension.webSite,
     widget.url,
   );
-  final cookieManager = WebviewCookieManager();
-  late Uri loadUrl = Uri.parse(url);
+  late String currentUrl = url;
+  double progress = 0;
+  InAppWebViewController? _controller;
 
-  _setCookie() async {
-    if (loadUrl.host != Uri.parse(url).host) {
-      return;
+  Future<void> _syncCookies(String targetUrl) async {
+    try {
+      final cookies = await CookieManager.instance().getCookies(
+        url: WebUri(targetUrl),
+      );
+      if (cookies.isEmpty) {
+        return;
+      }
+      final cookieString =
+          cookies.map((e) => '${e.name}=${e.value}').join('; ');
+      await MiruRequest.setCookie(cookieString, targetUrl);
+      final baseSite = widget.extensionRuntime.extension.webSite;
+      if (baseSite.isNotEmpty) {
+        await widget.extensionRuntime.setCookie(cookieString);
+      }
+    } catch (e) {
+      debugPrint('WebViewPage cookie sync error: $e');
     }
-    final cookies = await cookieManager.getCookies(loadUrl.toString());
-    final cookieString =
-        cookies.map((e) => '${e.name}=${e.value}').toList().join(';');
-    debugPrint('$url $cookieString');
-    widget.extensionRuntime.setCookie(
-      cookieString,
-    );
-  }
-
-  @override
-  void dispose() {
-    _setCookie();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(loadUrl.toString()),
+        title: Text(
+          currentUrl,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: () => _controller?.reload(),
+          ),
+        ],
       ),
-      body: InAppWebView(
-        initialUrlRequest: URLRequest(
-          url: WebUri(url),
-        ),
-        initialSettings: InAppWebViewSettings(
-          userAgent: MiruStorage.getUASetting(),
-        ),
-        onLoadStart: (controller, url) {
-          setState(() {
-            loadUrl = url!;
-          });
-        },
+      body: Column(
+        children: [
+          if (progress < 1.0) LinearProgressIndicator(value: progress),
+          Expanded(
+            child: InAppWebView(
+              initialUrlRequest: URLRequest(
+                url: WebUri(url),
+              ),
+              initialSettings: InAppWebViewSettings(
+                userAgent: MiruStorage.getUASetting(),
+                javaScriptEnabled: true,
+                domStorageEnabled: true,
+                databaseEnabled: true,
+                cacheEnabled: true,
+                thirdPartyCookiesEnabled: true,
+              ),
+              initialUserScripts: UnmodifiableListView<UserScript>([
+                UserScript(
+                  source: BrowserWebViewService.stealthScript,
+                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                ),
+              ]),
+              onWebViewCreated: (controller) {
+                _controller = controller;
+              },
+              onProgressChanged: (controller, p) {
+                if (mounted) {
+                  setState(() {
+                    progress = p / 100;
+                  });
+                }
+              },
+              onLoadStart: (controller, loadedUri) {
+                if (loadedUri != null && mounted) {
+                  setState(() {
+                    currentUrl = loadedUri.toString();
+                  });
+                }
+              },
+              onLoadStop: (controller, loadedUri) async {
+                final resolved = loadedUri?.toString() ?? currentUrl;
+                if (mounted) {
+                  setState(() {
+                    currentUrl = resolved;
+                  });
+                }
+                await _syncCookies(resolved);
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

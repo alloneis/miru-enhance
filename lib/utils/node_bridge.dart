@@ -4,16 +4,23 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:miru_app/utils/log.dart';
+import 'package:miru_app/utils/miru_storage.dart';
+import 'package:miru_app/utils/mobile_js_bridge_fallback.dart';
 import 'package:miru_app/utils/node_bridge_exception.dart';
 import 'package:path/path.dart' as path;
 
-/// Manages the Windows-only Node.js sidecar that powers `vm.exec`, `vm.eval`,
-/// `tlsFetch`, and `browser.render` for QuickJS extensions.
+/// Cross-platform Node.js / JS Sidecar RPC bridge powering `vm.exec`, `vm.eval`,
+/// `tlsFetch`, and `browser.render` across Windows, Linux, macOS, and Android.
 ///
-/// The bridge is opt-in and lazy: nothing is spawned until an extension calls
-/// `Extension.nodeCall(...)`. The loopback RPC client is deliberately isolated
-/// from Miru's global `flutter_socks_proxy` `HttpOverrides` so bridge traffic
-/// is never routed through the app proxy.
+/// Execution tiers:
+/// 1. Remote / Termux / LAN RPC endpoint when configured via Settings
+///    (`SettingKey.nodeBridgeUrl` / `MIRU_NODE_BRIDGE_URL`).
+/// 2. Managed local `node` child process spawned over loopback HTTP with
+///    one-shot stdout token handshake.
+/// 3. Built-in mobile fallback engine ([MobileJsBridgeFallback]) on Android/iOS
+///    (or when [allowInProcessFallback] is enabled) so extensions calling
+///    `this.execJs`, `this.evalNode`, or `this.nodeCall` work out of the box
+///    on Android without requiring a separate Node binary.
 class NodeBridge {
   NodeBridge._();
 
@@ -22,6 +29,11 @@ class NodeBridge {
   static const Duration _defaultStartupTimeout = Duration(seconds: 15);
   static const Duration _defaultCallTimeout = Duration(seconds: 30);
   static const String _readyMarkerPrefix = 'MIRU_BRIDGE_READY_';
+
+  /// Allows tests on desktop to opt into the mobile in-process fallback when no
+  /// local sidecar or remote endpoint is configured. Enabled automatically on
+  /// Android and iOS.
+  bool allowInProcessFallback = false;
 
   Process? _process;
   HttpClient? _client;
@@ -32,18 +44,68 @@ class NodeBridge {
   bool _markedDead = false;
   bool _shuttingDown = false;
 
-  /// Whether the sidecar finished its startup handshake and is still alive.
+  /// Whether the managed local sidecar finished its startup handshake and is
+  /// still alive.
   bool get isRunning =>
       _process != null && _port != null && _token != null && !_markedDead;
 
-  /// The loopback port the bridge is listening on, once started.
+  /// The loopback port the local bridge is listening on, once started.
   int? get port => _port;
 
-  /// The pid of the managed `node.exe` process, once started.
+  /// The pid of the managed `node` process, once started.
   int? get processId => _process?.pid;
 
-  /// Starts the sidecar exactly once. Concurrent callers share the same
-  /// startup attempt and never spawn duplicate processes.
+  bool get _shouldFallbackInProcess =>
+      Platform.isAndroid || Platform.isIOS || allowInProcessFallback;
+
+  /// Resolves an explicitly configured remote / Termux / LAN Node Bridge URL
+  /// (for example `http://127.0.0.1:19820` or `http://192.168.1.10:19820`).
+  ({Uri rpcUri, String? token})? _resolveRemoteEndpoint() {
+    String rawUrl = Platform.environment['MIRU_NODE_BRIDGE_URL']?.trim() ?? '';
+    String rawToken =
+        Platform.environment['MIRU_NODE_BRIDGE_TOKEN']?.trim() ?? '';
+
+    if (rawUrl.isEmpty) {
+      try {
+        final storedUrl = MiruStorage.getSetting(SettingKey.nodeBridgeUrl);
+        if (storedUrl is String) {
+          rawUrl = storedUrl.trim();
+        }
+        final storedToken = MiruStorage.getSetting(SettingKey.nodeBridgeToken);
+        if (rawToken.isEmpty && storedToken is String) {
+          rawToken = storedToken.trim();
+        }
+      } catch (_) {
+        // MiruStorage is not initialized in standalone unit tests.
+      }
+    }
+
+    if (rawUrl.isEmpty) {
+      return null;
+    }
+
+    var normalized = rawUrl;
+    if (!normalized.startsWith('http://') &&
+        !normalized.startsWith('https://')) {
+      normalized = 'http://$normalized';
+    }
+    final parsed = Uri.tryParse(normalized);
+    if (parsed == null || parsed.host.isEmpty) {
+      return null;
+    }
+    final rpcPath = (parsed.path.isEmpty || parsed.path == '/')
+        ? '/rpc'
+        : (parsed.path.endsWith('/rpc')
+            ? parsed.path
+            : '${parsed.path.replaceAll(RegExp(r'/+$'), '')}/rpc');
+    return (
+      rpcUri: parsed.replace(path: rpcPath),
+      token: rawToken.isEmpty ? null : rawToken,
+    );
+  }
+
+  /// Starts the local sidecar process exactly once. Concurrent callers share
+  /// the same startup attempt and never spawn duplicate processes.
   Future<void> ensureStarted({
     Duration startupTimeout = _defaultStartupTimeout,
   }) async {
@@ -75,16 +137,40 @@ class NodeBridge {
     }
   }
 
-  /// Sends one JSON-RPC 2.0 request over the authenticated loopback channel
-  /// and returns its `result`. A JSON-RPC `error` becomes a
-  /// [NodeBridgeException]; a dead sidecar is restarted and retried once.
+  /// Sends one JSON-RPC 2.0 request and returns its `result`.
+  ///
+  /// Routes to:
+  /// 1. Configured remote/Termux/LAN RPC endpoint if set
+  /// 2. Local managed `node` sidecar process
+  /// 3. Built-in mobile engine ([MobileJsBridgeFallback]) on Android/iOS when
+  ///    no external Node daemon is available
   Future<dynamic> call(
     String method,
     Map<String, dynamic> params, {
     Duration? timeout,
   }) async {
+    final remote = _resolveRemoteEndpoint();
+    if (remote != null) {
+      return _sendJsonRpc(
+        rpcUri: remote.rpcUri,
+        token: remote.token,
+        method: method,
+        params: params,
+        timeout: timeout,
+      );
+    }
+
     try {
       return await _callOnce(method, params, timeout: timeout);
+    } on NodeBridgeUnavailableException {
+      if (_shouldFallbackInProcess) {
+        return MobileJsBridgeFallback.instance.dispatch(
+          method,
+          params,
+          timeout: timeout,
+        );
+      }
+      rethrow;
     } on SocketException catch (error) {
       MiruLog.w('NodeBridge: transport failure for $method ($error); '
           'restarting sidecar');
@@ -103,6 +189,7 @@ class NodeBridge {
   Future<void> shutdown({
     Duration timeout = const Duration(seconds: 3),
   }) async {
+    MobileJsBridgeFallback.instance.clearCache();
     if (_shuttingDown) {
       return;
     }
@@ -132,11 +219,11 @@ class NodeBridge {
     final nodePath = _resolveNodeExecutable();
     if (nodePath == null) {
       MiruLog.w(
-        'NodeBridge: node.exe not found. Set MIRU_NODE_BRIDGE_NODE, '
-        'bundle node_bridge/runtime/win-x64/node.exe, or add Node.js to PATH.',
+        'NodeBridge: node executable not found. Set MIRU_NODE_BRIDGE_NODE, '
+        'configure Node RPC URL in Settings, or add Node.js to PATH.',
       );
       throw NodeBridgeUnavailableException(
-        'node.exe was not found; the Node sidecar cannot start',
+        'node executable was not found; the Node sidecar cannot start',
       );
     }
     final indexPath = _resolveBridgeEntry();
@@ -173,9 +260,9 @@ class NodeBridge {
         environment: environment,
       );
     } catch (error) {
-      MiruLog.w('NodeBridge: failed to launch node.exe: $error');
+      MiruLog.w('NodeBridge: failed to launch node: $error');
       throw NodeBridgeUnavailableException(
-        'Failed to launch node.exe: $error',
+        'Failed to launch node: $error',
       );
     }
 
@@ -194,8 +281,6 @@ class NodeBridge {
             portCompleter,
           );
         } else if (trimmed.isNotEmpty) {
-          // Stdout is reserved for the handshake; anything else is unexpected
-          // and is surfaced without breaking the scan for the marker.
           MiruLog.w('NodeBridge stdout: $trimmed');
         }
       },
@@ -276,13 +361,28 @@ class NodeBridge {
     Duration? timeout,
   }) async {
     await ensureStarted();
-    final client = _client;
     final port = _port;
     final token = _token;
-    if (client == null || port == null || token == null) {
+    if (port == null || token == null) {
       throw NodeBridgeUnavailableException('Node bridge is not started');
     }
+    return _sendJsonRpc(
+      rpcUri: Uri.parse('http://127.0.0.1:$port/rpc'),
+      token: token,
+      method: method,
+      params: params,
+      timeout: timeout,
+    );
+  }
 
+  Future<dynamic> _sendJsonRpc({
+    required Uri rpcUri,
+    required String? token,
+    required String method,
+    required Map<String, dynamic> params,
+    Duration? timeout,
+  }) async {
+    final client = _client ??= _createLoopbackClient();
     final requestId = _nextRequestId++;
     final payload = jsonEncode(<String, dynamic>{
       'jsonrpc': '2.0',
@@ -291,13 +391,13 @@ class NodeBridge {
       'params': params,
     });
 
-    final request = await client.postUrl(
-      Uri.parse('http://127.0.0.1:$port/rpc'),
-    );
-    request.headers.set(
-      HttpHeaders.authorizationHeader,
-      'Bearer $token',
-    );
+    final request = await client.postUrl(rpcUri);
+    if (token != null && token.isNotEmpty) {
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer $token',
+      );
+    }
     request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     request.headers.set('X-Miru-Bridge', '1');
@@ -398,9 +498,6 @@ class NodeBridge {
       return;
     }
     if (Platform.isWindows) {
-      // `Process.kill()` only terminates the direct child (node.exe). Chrome
-      // processes spawned by puppeteer-real-browser live in the same tree, so
-      // force-kill the whole tree to avoid orphaned chrome.exe zombies.
       try {
         final result = Process.runSync(
           'taskkill',
@@ -486,29 +583,55 @@ class NodeBridge {
       );
     }
 
+    final binaryName = Platform.isWindows ? 'node.exe' : 'node';
     final bridgeDir = _resolveBridgeDir();
     if (bridgeDir != null) {
-      final bundled = File(
-        path.join(bridgeDir, 'runtime', 'win-x64', 'node.exe'),
-      );
-      if (bundled.existsSync()) {
-        return bundled.absolute.path;
+      final runtimeDirs = Platform.isWindows
+          ? const ['win-x64', 'win-arm64']
+          : Platform.isAndroid
+              ? const ['android-arm64', 'android-arm', 'android-x64']
+              : Platform.isMacOS
+                  ? const ['darwin-arm64', 'darwin-x64']
+                  : const ['linux-x64', 'linux-arm64'];
+      for (final rtDir in runtimeDirs) {
+        final bundled = File(
+          path.join(bridgeDir, 'runtime', rtDir, binaryName),
+        );
+        if (bundled.existsSync()) {
+          return bundled.absolute.path;
+        }
       }
     }
 
-    final pathEntries = (Platform.environment['PATH'] ?? '').split(';');
+    final pathSep = Platform.isWindows ? ';' : ':';
+    final pathEntries = (Platform.environment['PATH'] ?? '').split(pathSep);
     for (final entry in pathEntries) {
       if (entry.trim().isEmpty) {
         continue;
       }
-      final candidate = File(path.join(entry.trim(), 'node.exe'));
+      final candidate = File(path.join(entry.trim(), binaryName));
       if (candidate.existsSync()) {
         return candidate.absolute.path;
       }
     }
 
+    if (!Platform.isWindows) {
+      for (final posixCandidate in const [
+        '/data/data/com.termux/files/usr/bin/node',
+        '/usr/local/bin/node',
+        '/opt/homebrew/bin/node',
+        '/usr/bin/node',
+      ]) {
+        final f = File(posixCandidate);
+        if (f.existsSync()) {
+          return f.path;
+        }
+      }
+    }
+
     try {
-      final result = Process.runSync('where.exe', const ['node']);
+      final locator = Platform.isWindows ? 'where.exe' : 'which';
+      final result = Process.runSync(locator, const ['node']);
       if (result.exitCode == 0) {
         final firstLine = result.stdout
             .toString()
@@ -521,7 +644,7 @@ class NodeBridge {
         }
       }
     } catch (_) {
-      // where.exe unavailable; PATH scanning already covered the common case.
+      // PATH scanning already covered the common case.
     }
     return null;
   }
@@ -540,19 +663,21 @@ class NodeBridge {
     }
 
     final candidates = <String>[
-      // Release layout: node_bridge sits next to miru.exe.
       path.join(File(Platform.resolvedExecutable).parent.path, 'node_bridge'),
-      // Debug/test layout: node_bridge sits next to the working directory.
       path.join(Directory.current.path, 'node_bridge'),
     ];
-    final scriptPath = Platform.script.toFilePath();
-    if (scriptPath.isNotEmpty && scriptPath != 'null') {
-      candidates.add(path.join(path.dirname(scriptPath), 'node_bridge'));
-    }
-    for (final candidate in candidates) {
-      if (File(path.join(candidate, 'index.js')).existsSync()) {
-        return Directory(candidate).absolute.path;
+    try {
+      final scriptPath = Platform.script.toFilePath();
+      if (scriptPath.isNotEmpty && scriptPath != 'null') {
+        candidates.add(path.join(path.dirname(scriptPath), 'node_bridge'));
       }
+    } catch (_) {}
+    for (final candidate in candidates) {
+      try {
+        if (File(path.join(candidate, 'index.js')).existsSync()) {
+          return Directory(candidate).absolute.path;
+        }
+      } catch (_) {}
     }
     return null;
   }
@@ -599,10 +724,5 @@ class NodeBridge {
 final HttpOverrides _directHttpOverrides = _DirectHttpOverrides();
 
 /// Forces `HttpClient()` back to the native dart:io implementation inside its
-/// zone, bypassing Miru's global `flutter_socks_proxy` override. The client is
-/// then pinned to `DIRECT` so loopback traffic can never hit the SOCKS proxy.
-class _DirectHttpOverrides extends HttpOverrides {
-  // The inherited createHttpClient() returns the native dart:io client, which
-  // is exactly what we want: this zone override exists only to shadow Miru's
-  // global flutter_socks_proxy HttpOverrides.
-}
+/// zone, bypassing Miru's global `flutter_socks_proxy` override.
+class _DirectHttpOverrides extends HttpOverrides {}

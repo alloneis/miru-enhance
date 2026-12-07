@@ -34,6 +34,12 @@ const config = {
   parentPid: parseOptionalInt(
     args['parent-pid'] ?? env.MIRU_BRIDGE_PARENT_PID,
   ),
+  host: args.host || env.MIRU_BRIDGE_HOST || '127.0.0.1',
+  port: parseOptionalInt(args.port ?? env.MIRU_BRIDGE_PORT) ?? 0,
+  standalone:
+    args.standalone === true ||
+    args.standalone === 'true' ||
+    env.MIRU_BRIDGE_STANDALONE === '1',
   workDir:
     args['work-dir'] || env.MIRU_BRIDGE_WORK_DIR || process.cwd(),
   token: args.token || env.MIRU_BRIDGE_TOKEN || null,

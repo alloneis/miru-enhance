@@ -69,10 +69,15 @@ class _NovelReaderContentState extends State<NovelReaderContent> {
               ),
               itemBuilder: (context, index) {
                 if (index == 0) {
+                  final epIdx = _c.index.value;
+                  final epName =
+                      (epIdx >= 0 && epIdx < _c.playList.length)
+                          ? _c.playList[epIdx].name
+                          : '';
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 20),
                     child: Text(
-                      _c.title + _c.playList[_c.playIndex].name,
+                      '${_c.title} $epName'.trim(),
                       style: const TextStyle(fontSize: 26),
                     ),
                   );

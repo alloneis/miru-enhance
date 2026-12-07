@@ -53,10 +53,8 @@ class DetailExtensionTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Obx(
-            () => Text(
-              ExtensionUtils.typeToString(c.type),
-            ),
+          Text(
+            ExtensionUtils.typeToString(c.type),
           ),
         ],
       );

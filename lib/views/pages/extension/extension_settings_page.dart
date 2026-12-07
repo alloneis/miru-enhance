@@ -8,6 +8,7 @@ import 'package:miru_app/models/extension.dart';
 import 'package:miru_app/models/extension_setting.dart';
 import 'package:miru_app/views/dialogs/npm_env_dialog.dart';
 import 'package:miru_app/views/dialogs/network_test_dialog.dart';
+import 'package:miru_app/views/pages/android_debug_page.dart';
 import 'package:miru_app/views/pages/code_edit_page.dart';
 import 'package:miru_app/controllers/extension/extension_settings_controller.dart';
 import 'package:miru_app/views/widgets/extension/info_card.dart';
@@ -133,16 +134,37 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
   }
 
   Widget _buildNetworkTestTile(Extension extension) {
-    return SettingsTile(
-      isCard: true,
-      title: 'network-test.title'.i18n,
-      buildSubtitle: () => extension.webSite,
-      trailing: TextButton(
-        child: Text('network-test.test'.i18n),
-        onPressed: () {
-          NetworkTestDialog.show(context, extension: extension);
-        },
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SettingsTile(
+          isCard: true,
+          title: 'network-test.title'.i18n,
+          buildSubtitle: () => extension.webSite,
+          trailing: TextButton(
+            child: Text('network-test.test'.i18n),
+            onPressed: () {
+              NetworkTestDialog.show(context, extension: extension);
+            },
+          ),
+        ),
+        if (Platform.isAndroid)
+          SettingsTile(
+            isCard: true,
+            title: 'settings.extension-log'.i18n,
+            buildSubtitle: () => 'settings.extension-log-subtitle'.i18n,
+            trailing: TextButton(
+              child: Text('settings.extension-log-open'.i18n),
+              onPressed: () {
+                Get.to(
+                  () => AndroidExtensionDebugPage(
+                    initialPackage: extension.package,
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 

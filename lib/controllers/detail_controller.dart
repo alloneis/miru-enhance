@@ -9,6 +9,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
 import 'package:miru_app/data/providers/tmdb_provider.dart';
+import 'package:miru_app/data/services/browser_web_view_service.dart';
 import 'package:miru_app/models/index.dart';
 import 'package:miru_app/views/dialogs/tmdb_binding.dart';
 import 'package:miru_app/controllers/home_controller.dart';
@@ -80,11 +81,21 @@ class DetailPageController extends GetxController {
       fluent.IconButton(
         icon: const Icon(fluent.FluentIcons.pop_expand),
         onPressed: () async {
-          final webview = FlutterWindowsWebview();
-          await webview.setUA(MiruStorage.getUASetting());
           final webSite = extension?.webSite ?? '';
           final targetUrl =
               webSite.isEmpty ? url : ExtensionUtils.resolveUrl(webSite, url);
+          if (!Platform.isWindows) {
+            await BrowserWebViewService.instance.openBrowser(
+              Get.context,
+              url: targetUrl,
+              title: detail?.title ?? extension?.name ?? 'Browser',
+              package: package,
+              baseSite: webSite.isEmpty ? targetUrl : webSite,
+            );
+            return;
+          }
+          final webview = FlutterWindowsWebview();
+          await webview.setUA(MiruStorage.getUASetting());
           webview.launchWebview(
             targetUrl,
             WebviewOptions(

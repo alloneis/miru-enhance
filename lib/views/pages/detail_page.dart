@@ -114,9 +114,13 @@ class _DetailPageState extends State<DetailPage> {
                     // webview
                     IconButton(
                       onPressed: () {
+                        final extRuntime = c.runtime.value;
+                        if (extRuntime == null) {
+                          return;
+                        }
                         Get.to(
-                          WebViewPage(
-                            extensionRuntime: c.runtime.value!,
+                          () => WebViewPage(
+                            extensionRuntime: extRuntime,
                             url: c.url,
                           ),
                         );

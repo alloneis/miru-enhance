@@ -40,44 +40,70 @@ class VideoPlayerSidebar extends StatefulWidget {
 class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
   late final _c = widget.controller;
 
-  late final Map<SidebarTab, Widget> _tabs = {
-    SidebarTab.episodes: PlayList(
-      title: _c.title,
-      list: _c.playList.map((e) => e.name).toList(),
-      selectIndex: _c.index.value,
-      onChange: (value) {
-        _c.index.value = value;
-        _c.showSidebar.value = false;
-      },
-    ),
-  };
-
-  Widget _buildAndroid(BuildContext context) {
-    return Container(
-      color: ThemeData.dark().colorScheme.background,
-      child: DefaultTabController(
-        length: _tabs.length,
-        initialIndex: !_tabs.keys.toList().contains(_c.initSidebarTab.value)
-            ? 0
-            : _tabs.keys.toList().indexOf(_c.initSidebarTab.value),
-        child: Column(
-          children: [
-            TabBar(
-              tabAlignment: TabAlignment.center,
-              isScrollable: true,
-              tabs: _tabs.keys
-                  .map((e) => Tab(text: _sidebarTabToString(e)))
-                  .toList(),
-            ),
-            Expanded(
-              child: TabBarView(
-                children: _tabs.values.toList(),
-              ),
-            ),
-          ],
+  Map<SidebarTab, Widget> _buildTabs() {
+    return {
+      SidebarTab.episodes: Obx(
+        () => PlayList(
+          title: _c.title,
+          list: _c.playList.map((e) => e.name).toList(),
+          selectIndex: _c.index.value,
+          onChange: (value) {
+            _c.index.value = value;
+            _c.showSidebar.value = false;
+          },
         ),
       ),
-    );
+      if (_c.torrentMediaFileList.isNotEmpty)
+        SidebarTab.torrentFiles: _TorrentFiles(
+          controller: _c,
+        ),
+      if (_c.qualityMap.isNotEmpty)
+        SidebarTab.qualitys: _QualitySelector(
+          controller: _c,
+        ),
+      SidebarTab.tracks: _TrackSelector(
+        controller: _c,
+      ),
+      SidebarTab.settings: _SideBarSettings(
+        controller: _c,
+      ),
+      SidebarTab.info: _MediaInfoTab(
+        controller: _c,
+      ),
+    };
+  }
+
+  Widget _buildAndroid(BuildContext context) {
+    return Obx(() {
+      final tabs = _buildTabs();
+      final tabKeys = tabs.keys.toList();
+      final selectedTab = _c.initSidebarTab.value;
+      final initialIndex =
+          !tabKeys.contains(selectedTab) ? 0 : tabKeys.indexOf(selectedTab);
+      return Container(
+        color: ThemeData.dark().colorScheme.surface,
+        child: DefaultTabController(
+          key: ValueKey('${tabKeys.length}_$initialIndex'),
+          length: tabs.length,
+          initialIndex: initialIndex,
+          child: Column(
+            children: [
+              TabBar(
+                tabAlignment: TabAlignment.center,
+                isScrollable: true,
+                tabs:
+                    tabKeys.map((e) => Tab(text: _sidebarTabToString(e))).toList(),
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: tabs.values.toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   Widget _buildDesktop(BuildContext context) {
@@ -87,32 +113,43 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
       ),
       child: Obx(
         () {
+          final tabs = _buildTabs();
           final showInfo = _c.initSidebarTab.value == SidebarTab.info;
           return Container(
             color: fluent.FluentThemeData.dark().micaBackgroundColor,
-            child: ListView(
-              padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      showInfo
-                          ? "video.sidebar.tab.info".i18n
-                          : "common.settings".i18n,
-                      style:
-                          fluent.FluentThemeData.dark().typography.bodyLarge,
-                    ),
-                    const Spacer(),
-                    fluent.IconButton(
-                      onPressed: () {
-                        _c.showSidebar.value = false;
-                      },
-                      icon: const Icon(fluent.FluentIcons.chrome_close),
-                    ),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                  child: Row(
+                    children: [
+                      Text(
+                        showInfo
+                            ? "video.sidebar.tab.info".i18n
+                            : "common.settings".i18n,
+                        style:
+                            fluent.FluentThemeData.dark().typography.bodyLarge,
+                      ),
+                      const Spacer(),
+                      fluent.IconButton(
+                        onPressed: () {
+                          _c.showSidebar.value = false;
+                        },
+                        icon: const Icon(fluent.FluentIcons.chrome_close),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 20),
-                _tabs[showInfo ? SidebarTab.info : SidebarTab.settings]!,
+                const SizedBox(height: 12),
+                Expanded(
+                  child: showInfo
+                      ? tabs[SidebarTab.info]!
+                      : ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          children: [tabs[SidebarTab.settings]!],
+                        ),
+                ),
               ],
             ),
           );
@@ -123,39 +160,6 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
 
   @override
   Widget build(BuildContext context) {
-    if (_c.torrentMediaFileList.isNotEmpty) {
-      _tabs.addAll(
-        {
-          SidebarTab.torrentFiles: _TorrentFiles(
-            controller: _c,
-          ),
-        },
-      );
-    }
-
-    if (_c.qualityMap.isNotEmpty) {
-      _tabs.addAll(
-        {
-          SidebarTab.qualitys: _QualitySelector(
-            controller: _c,
-          ),
-        },
-      );
-    }
-
-    _tabs.addAll(
-      {
-        SidebarTab.tracks: _TrackSelector(
-          controller: _c,
-        ),
-        SidebarTab.settings: _SideBarSettings(
-          controller: _c,
-        ),
-        SidebarTab.info: _MediaInfoTab(
-          controller: _c,
-        ),
-      },
-    );
     return PlatformBuildWidget(
       androidBuilder: _buildAndroid,
       desktopBuilder: _buildDesktop,
@@ -934,24 +938,27 @@ class _TorrentFiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      children: [
-        for (final file in controller.torrentMediaFileList)
-          ListTile(
-            selected: controller.currentTorrentFile.value == file,
-            title: Text(
-              file,
-              style: const TextStyle(
-                fontSize: 13,
+    return Obx(() {
+      final currentFile = controller.currentTorrentFile.value;
+      return ListView(
+        children: [
+          for (final file in controller.torrentMediaFileList)
+            ListTile(
+              selected: currentFile == file,
+              title: Text(
+                file,
+                style: const TextStyle(
+                  fontSize: 13,
+                ),
               ),
+              onTap: () {
+                controller.playTorrentFile(file);
+                controller.showSidebar.value = false;
+              },
             ),
-            onTap: () {
-              controller.playTorrentFile(file);
-              controller.showSidebar.value = false;
-            },
-          ),
-      ],
-    );
+        ],
+      );
+    });
   }
 }
 
@@ -1067,39 +1074,44 @@ class _MediaInfoTab extends StatelessWidget {
   }
 
   Widget _buildAndroid(BuildContext context) {
-    final episode = controller.playList[controller.index.value];
+    final idx = controller.index.value;
+    final hasEpisode = idx >= 0 && idx < controller.playList.length;
+    final episodeName = hasEpisode ? controller.playList[idx].name : '';
+    final episodeUrl = hasEpisode ? controller.playList[idx].url : '';
+    final sourceUrl = controller.currentSourceUrl.value;
+    final headersText = _headersText;
+    final errText = controller.detailedError.value;
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       children: [
         _buildSectionMaterial(
           context,
           label: 'video.episode-name'.i18n,
-          content: episode.name,
-          onCopy: () => _copyText(episode.name),
+          content: episodeName,
+          onCopy: () => _copyText(episodeName),
         ),
         _buildSectionMaterial(
           context,
           label: 'video.episode-url'.i18n,
-          content: episode.url,
-          onCopy: () => _copyText(episode.url),
+          content: episodeUrl,
+          onCopy: () => _copyText(episodeUrl),
           selectable: true,
         ),
         _buildSectionMaterial(
           context,
           label: 'video.source-url'.i18n,
-          content: controller.currentSourceUrl.value,
+          content: sourceUrl,
           onCopy: controller.copySourceUrl,
           selectable: true,
         ),
         _buildSectionMaterial(
           context,
           label: 'video.source-headers'.i18n,
-          content: _headersText,
-          onCopy: () => _copyText(_headersText),
+          content: headersText,
+          onCopy: () => _copyText(headersText),
           selectable: true,
         ),
-        if (controller.detailedError.value.isNotEmpty)
-          _buildErrorCardMaterial(context),
+        if (errText.isNotEmpty) _buildErrorCardMaterial(context),
       ],
     );
   }
@@ -1196,50 +1208,53 @@ class _MediaInfoTab extends StatelessWidget {
   }
 
   Widget _buildDesktop(BuildContext context) {
-    final episode = controller.playList[controller.index.value];
+    final idx = controller.index.value;
+    final hasEpisode = idx >= 0 && idx < controller.playList.length;
+    final episodeName = hasEpisode ? controller.playList[idx].name : '';
+    final episodeUrl = hasEpisode ? controller.playList[idx].url : '';
+    final sourceUrl = controller.currentSourceUrl.value;
+    final headersText = _headersText;
+    final errText = controller.detailedError.value;
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       children: [
         _buildSectionFluent(
           context,
           label: 'video.episode-name'.i18n,
-          content: episode.name,
-          onCopy: () => _copyText(episode.name),
+          content: episodeName,
+          onCopy: () => _copyText(episodeName),
         ),
         _buildSectionFluent(
           context,
           label: 'video.episode-url'.i18n,
-          content: episode.url,
-          onCopy: () => _copyText(episode.url),
+          content: episodeUrl,
+          onCopy: () => _copyText(episodeUrl),
           selectable: true,
         ),
         _buildSectionFluent(
           context,
           label: 'video.source-url'.i18n,
-          content: controller.currentSourceUrl.value,
+          content: sourceUrl,
           onCopy: controller.copySourceUrl,
           selectable: true,
         ),
         _buildSectionFluent(
           context,
           label: 'video.source-headers'.i18n,
-          content: _headersText,
-          onCopy: () => _copyText(_headersText),
+          content: headersText,
+          onCopy: () => _copyText(headersText),
           selectable: true,
         ),
-        if (controller.detailedError.value.isNotEmpty)
-          _buildErrorCardFluent(context),
+        if (errText.isNotEmpty) _buildErrorCardFluent(context),
       ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Obx(
-      () => PlatformBuildWidget(
-        androidBuilder: (context) => _buildAndroid(context),
-        desktopBuilder: (context) => _buildDesktop(context),
-      ),
+    return PlatformBuildWidget(
+      androidBuilder: (context) => Obx(() => _buildAndroid(context)),
+      desktopBuilder: (context) => Obx(() => _buildDesktop(context)),
     );
   }
 }

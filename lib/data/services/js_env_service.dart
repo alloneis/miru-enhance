@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:miru_app/data/services/npm_bundler.dart';
+import 'package:miru_app/data/services/npm_registry_installer.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:path/path.dart' as path;
@@ -231,6 +232,14 @@ if (!fs.existsSync(entryFile)) {
   throw new Error('index.js not found in ' + workspaceDir);
 }
 const entry = bundleModule(entryFile);
+const aliases = Object.create(null);
+for (const depName of dependencyNames) {
+  try {
+    const depTarget = resolveRequire(depName, workspaceDir);
+    const depRecord = bundleModule(depTarget);
+    aliases[depName] = depRecord.id;
+  } catch (err) {}
+}
 
 const lines = [];
 lines.push('(function (root, factory) {');
@@ -242,6 +251,7 @@ lines.push('  }');
 lines.push(
   '})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {',
 );
+lines.push('  var __miruAliases = ' + JSON.stringify(aliases) + ';');
 lines.push('  var __miruNpmRegistry = {');
 for (let i = 0; i < moduleOrder.length; i++) {
   const record = moduleOrder[i];
@@ -256,7 +266,8 @@ for (let i = 0; i < moduleOrder.length; i++) {
 }
 lines.push('  };');
 lines.push('  function __miruRequire(id) {');
-lines.push('    var record = __miruNpmRegistry[id];');
+lines.push('    var resolvedId = __miruAliases[id] || id;');
+lines.push('    var record = __miruNpmRegistry[resolvedId];');
 lines.push('    if (!record) {');
 lines.push('      throw new Error("Cannot find module: " + id);');
 lines.push('    }');
@@ -267,9 +278,13 @@ lines.push('      factory(record, record.exports, __miruRequire);');
 lines.push('    }');
 lines.push('    return record.exports;');
 lines.push('  }');
+lines.push('  if (typeof root.require !== "function") {');
+lines.push('    root.require = __miruRequire;');
+lines.push('  }');
 lines.push('  __miruRequire(' + JSON.stringify(entry.id) + ');');
 lines.push('  root.__miruNpm = {');
 lines.push('    require: __miruRequire,');
+lines.push('    aliases: __miruAliases,');
 lines.push('    registry: __miruNpmRegistry');
 lines.push('  };');
 lines.push('});');
@@ -679,41 +694,58 @@ console.log(
 
   /// Runs `npm install [packageName]` in the NPM workspace. When [registry]
   /// is provided it is forwarded to npm as `--registry`, which allows
-  /// installing private packages.
+  /// installing private packages. On Android (or when the `npm` CLI is absent),
+  /// falls back automatically to [NpmRegistryInstaller] over HTTPS.
   Future<bool> runNpmInstall({String? packageName, String? registry}) async {
     try {
       await ensureNpmWorkspace();
       final npmDir = await getNpmWorkspaceDir();
       final package = packageName?.trim();
       final registryUrl = registry?.trim();
-      final args = <String>['install'];
-      if (package != null && package.isNotEmpty) {
-        args.add(package);
-      }
-      if (registryUrl != null && registryUrl.isNotEmpty) {
-        args.addAll(['--registry', registryUrl]);
+
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        try {
+          final args = <String>['install'];
+          if (package != null && package.isNotEmpty) {
+            args.add(package);
+          }
+          if (registryUrl != null && registryUrl.isNotEmpty) {
+            args.addAll(['--registry', registryUrl]);
+          }
+
+          MiruLog.i('Running npm ${args.join(' ')} in ${npmDir.path}');
+          final result = await Process.run(
+            'npm',
+            args,
+            runInShell: true,
+            workingDirectory: npmDir.path,
+          );
+          final stdout = result.stdout.toString().trim();
+          final stderr = result.stderr.toString().trim();
+          if (stdout.isNotEmpty) {
+            MiruLog.i('npm install stdout:\n$stdout');
+          }
+          if (stderr.isNotEmpty) {
+            MiruLog.w('npm install stderr:\n$stderr');
+          }
+          if (result.exitCode == 0) {
+            return true;
+          }
+          MiruLog.w(
+            'npm CLI exited with ${result.exitCode}; trying pure-Dart registry installer',
+          );
+        } catch (cliErr) {
+          MiruLog.w(
+            'npm CLI unavailable ($cliErr); falling back to pure-Dart registry installer',
+          );
+        }
       }
 
-      MiruLog.i('Running npm ${args.join(' ')} in ${npmDir.path}');
-      final result = await Process.run(
-        'npm',
-        args,
-        runInShell: true,
-        workingDirectory: npmDir.path,
+      return await NpmRegistryInstaller.install(
+        npmDir: npmDir,
+        packageSpec: package,
+        registry: registryUrl,
       );
-      final stdout = result.stdout.toString().trim();
-      final stderr = result.stderr.toString().trim();
-      if (stdout.isNotEmpty) {
-        MiruLog.i('npm install stdout:\n$stdout');
-      }
-      if (stderr.isNotEmpty) {
-        MiruLog.w('npm install stderr:\n$stderr');
-      }
-      if (result.exitCode != 0) {
-        MiruLog.e('npm install exited with code ${result.exitCode}');
-        return false;
-      }
-      return true;
     } catch (e, stackTrace) {
       logger.severe('npm install failed', e, stackTrace);
       return false;
@@ -722,7 +754,8 @@ console.log(
 
   /// Builds the NPM bundle into `{appSupportDir}/js_environments/
   /// 05_npm_bundle.js`. It prefers the seeded Node bundler (`node build.js`)
-  /// and falls back to a Dart-side bundler when Node is unavailable.
+  /// on desktop and falls back to the pure-Dart [NpmBundler] on Android or when
+  /// Node is unavailable.
   Future<bool> buildAndSyncNpmBundle() async {
     try {
       final envDir = await getEnvDir();
@@ -731,25 +764,36 @@ console.log(
       final bundleFile = File(path.join(envDir.path, npmBundleFileName));
       final buildScript = File(path.join(npmDir.path, 'build.js'));
 
+      // Ensure declared dependencies are unpacked in node_modules if missing.
+      final nodeModulesDir = Directory(path.join(npmDir.path, 'node_modules'));
+      if (!await nodeModulesDir.exists()) {
+        final deps = await getInstalledNpmPackages();
+        if (deps.isNotEmpty) {
+          await NpmRegistryInstaller.install(npmDir: npmDir);
+        }
+      }
+
       var built = false;
-      try {
-        final result = await Process.run(
-          'node',
-          [buildScript.path],
-          runInShell: true,
-          workingDirectory: npmDir.path,
-        );
-        final stdout = result.stdout.toString().trim();
-        final stderr = result.stderr.toString().trim();
-        if (stdout.isNotEmpty) {
-          MiruLog.i('npm bundle stdout:\n$stdout');
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        try {
+          final result = await Process.run(
+            'node',
+            [buildScript.path],
+            runInShell: true,
+            workingDirectory: npmDir.path,
+          );
+          final stdout = result.stdout.toString().trim();
+          final stderr = result.stderr.toString().trim();
+          if (stdout.isNotEmpty) {
+            MiruLog.i('npm bundle stdout:\n$stdout');
+          }
+          if (stderr.isNotEmpty) {
+            MiruLog.w('npm bundle stderr:\n$stderr');
+          }
+          built = result.exitCode == 0 && bundleFile.existsSync();
+        } catch (e) {
+          logger.warning('Node bundler unavailable, using Dart fallback', e);
         }
-        if (stderr.isNotEmpty) {
-          MiruLog.w('npm bundle stderr:\n$stderr');
-        }
-        built = result.exitCode == 0 && bundleFile.existsSync();
-      } catch (e) {
-        logger.warning('Node bundler unavailable, using Dart fallback', e);
       }
 
       if (!built) {

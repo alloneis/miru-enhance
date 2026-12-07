@@ -16,6 +16,9 @@ class MiruRequest {
   static bool isInitialized = false;
 
   static Future<void> ensureInitialized() async {
+    if (isInitialized) {
+      return;
+    }
     dio = Dio();
     final cookieManager = CookieManager(_cookieJar);
     dio.interceptors.add(cookieManager);
@@ -24,7 +27,12 @@ class MiruRequest {
         onRequest: (options, handler) {
           final userAgent = options.headers['User-Agent'];
           if (userAgent == null || userAgent.toString().isEmpty) {
-            options.headers['User-Agent'] = MiruStorage.getUASetting();
+            try {
+              options.headers['User-Agent'] = MiruStorage.getUASetting();
+            } catch (_) {
+              options.headers['User-Agent'] =
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36';
+            }
           }
           handler.next(options);
         },
@@ -35,12 +43,16 @@ class MiruRequest {
   }
 
   static refreshProxy() {
-    String proxy = "";
-    final type = MiruStorage.getSetting(SettingKey.proxyType);
-    if (type == "DIRECT") {
-      proxy = type;
-    } else {
-      proxy = '$type ${MiruStorage.getSetting(SettingKey.proxy)}';
+    String proxy = "DIRECT";
+    try {
+      final type = MiruStorage.getSetting(SettingKey.proxyType);
+      if (type == null || type == "DIRECT") {
+        proxy = "DIRECT";
+      } else {
+        proxy = '$type ${MiruStorage.getSetting(SettingKey.proxy)}';
+      }
+    } catch (_) {
+      proxy = "DIRECT";
     }
 
     if (!isInitialized) {

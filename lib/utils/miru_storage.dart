@@ -135,6 +135,8 @@ class MiruStorage {
     await _initSetting(SettingKey.subtitleBackgroundColor, Colors.black.value);
     await _initSetting(SettingKey.subtitleBackgroundOpacity, 0.5);
     await _initSetting(SettingKey.subtitleTextAlign, TextAlign.center.index);
+    await _initSetting(SettingKey.nodeBridgeUrl, '');
+    await _initSetting(SettingKey.nodeBridgeToken, '');
   }
 
   static _initSetting(String key, dynamic value) async {
@@ -202,4 +204,6 @@ class SettingKey {
   static const subtitleLastLanguageSelected = "SubtitleLastLanguageSelected";
   static const subtitleLastTitleSelected = "SubtitleLastTitleSelected";
   static const downloadTasks = "DownloadTasks";
+  static const nodeBridgeUrl = "NodeBridgeUrl";
+  static const nodeBridgeToken = "NodeBridgeToken";
 }

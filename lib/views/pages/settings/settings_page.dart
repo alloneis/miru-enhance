@@ -9,12 +9,15 @@ import 'package:miru_app/data/providers/tmdb_provider.dart';
 import 'package:miru_app/controllers/application_controller.dart';
 import 'package:miru_app/router/router.dart';
 import 'package:miru_app/utils/log.dart';
+import 'package:miru_app/utils/node_bridge.dart';
 import 'package:miru_app/utils/request.dart';
 import 'package:miru_app/views/dialogs/bt_dialog.dart';
 import 'package:miru_app/controllers/extension/extension_repo_controller.dart';
 import 'package:miru_app/controllers/settings_controller.dart';
+import 'package:miru_app/views/pages/android_debug_page.dart';
 import 'package:miru_app/views/pages/download/download_page.dart';
 import 'package:miru_app/views/pages/tracking/anilist_tracking_page.dart';
+import 'package:miru_app/views/widgets/messenger.dart';
 import 'package:miru_app/views/widgets/settings/settings_expander_tile.dart';
 import 'package:miru_app/views/widgets/settings/settings_input_tile.dart';
 import 'package:miru_app/views/widgets/settings/settings_radios_tile.dart';
@@ -495,6 +498,73 @@ class _SettingsPageState extends State<SettingsPage> {
         androidIcon: Icons.network_wifi,
       ),
       const SizedBox(height: 10),
+      // Node Sidecar Engine (RPC Bridge)
+      SettingsExpanderTile(
+        title: 'settings.node-bridge'.i18n,
+        subTitle: 'settings.node-bridge-subtitle'.i18n,
+        icon: fluent.FluentIcons.processing,
+        androidIcon: Icons.memory,
+        content: Column(
+          children: [
+            SettingsIntpuTile(
+              title: 'settings.node-bridge-url'.i18n,
+              buildSubtitle: () {
+                if (!Platform.isAndroid) {
+                  return 'settings.node-bridge-url-subtitle'.i18n;
+                }
+                final val =
+                    (MiruStorage.getSetting(SettingKey.nodeBridgeUrl) ?? '')
+                        .toString();
+                return val.isEmpty
+                    ? 'settings.node-bridge-fallback'.i18n
+                    : val;
+              },
+              onChanged: (value) {
+                MiruStorage.setSetting(SettingKey.nodeBridgeUrl, value.trim());
+                if (Platform.isAndroid && mounted) {
+                  setState(() {});
+                }
+              },
+              buildText: () {
+                return (MiruStorage.getSetting(SettingKey.nodeBridgeUrl) ?? '')
+                    .toString();
+              },
+            ),
+            const SizedBox(height: 8),
+            SettingsIntpuTile(
+              title: 'settings.node-bridge-token'.i18n,
+              buildSubtitle: () => 'settings.node-bridge-token-subtitle'.i18n,
+              onChanged: (value) {
+                MiruStorage.setSetting(
+                  SettingKey.nodeBridgeToken,
+                  value.trim(),
+                );
+              },
+              buildText: () {
+                return (MiruStorage.getSetting(SettingKey.nodeBridgeToken) ??
+                        '')
+                    .toString();
+              },
+            ),
+            const SizedBox(height: 8),
+            SettingsTile(
+              title: 'settings.node-bridge-test'.i18n,
+              buildSubtitle: () => 'settings.node-bridge-subtitle'.i18n,
+              trailing: PlatformWidget(
+                androidWidget: TextButton(
+                  onPressed: _testNodeBridge,
+                  child: Text('network-test.test'.i18n),
+                ),
+                desktopWidget: fluent.FilledButton(
+                  onPressed: _testNodeBridge,
+                  child: Text('network-test.test'.i18n),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
       // Debug
       SettingsExpanderTile(
         title: "settings.log".i18n,
@@ -563,6 +633,23 @@ class _SettingsPageState extends State<SettingsPage> {
             );
           },
         )
+      ] else ...[
+        const SizedBox(height: 10),
+        SettingsTile(
+          isCard: true,
+          icon: const Icon(Icons.bug_report_outlined),
+          title: 'settings.extension-log'.i18n,
+          buildSubtitle: () => 'settings.extension-log-subtitle'.i18n,
+          trailing: TextButton(
+            onPressed: () {
+              Get.to(() => const AndroidExtensionDebugPage());
+            },
+            child: Text('settings.extension-log-open'.i18n),
+          ),
+          onTap: () {
+            Get.to(() => const AndroidExtensionDebugPage());
+          },
+        ),
       ],
       // 关于
       const SizedBox(height: 20),
@@ -687,6 +774,37 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       )
     ];
+  }
+
+  Future<void> _testNodeBridge() async {
+    try {
+      final res = await NodeBridge.instance.call(
+        'system.ping',
+        const <String, dynamic>{},
+        timeout: const Duration(seconds: 8),
+      );
+      if (!mounted) return;
+      final mode = res is Map
+          ? (res['mode']?.toString() ??
+              (res['node'] != null ? 'Node ${res['node']}' : 'RPC'))
+          : 'OK';
+      showPlatformSnackbar(
+        context: context,
+        content: FlutterI18n.translate(
+          context,
+          'settings.node-bridge-ok',
+          translationParams: {'mode': mode},
+        ),
+        severity: fluent.InfoBarSeverity.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showPlatformSnackbar(
+        context: context,
+        content: '${'network-test.failed'.i18n}: $e',
+        severity: fluent.InfoBarSeverity.error,
+      );
+    }
   }
 
   Widget _buildAndroid(BuildContext context) {

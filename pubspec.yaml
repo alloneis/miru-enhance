@@ -45,7 +45,6 @@ dependencies:
   flutter_inappwebview: ^6.0.0
   flutter_windows_webview:
     path: plugins/flutter_windows_webview
-  webview_cookie_manager: ^2.0.6
   html: ^0.15.4
   xpath_selector_html_parser: ^3.0.1
   device_info_plus: ^9.0.3

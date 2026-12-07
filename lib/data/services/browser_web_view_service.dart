@@ -74,6 +74,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
     String? waitForSelector,
     String? evaluateJs,
     Map<String, String>? headers,
+    bool useNodeBridge = true,
   }) async {
     if (url.trim().isEmpty) {
       return BrowserRenderResult(
@@ -92,6 +93,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
         waitForSelector: waitForSelector,
         evaluateJs: evaluateJs,
         headers: headers,
+        useNodeBridge: useNodeBridge,
       );
     }
 
@@ -179,6 +181,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
         waitForSelector: waitForSelector,
         evaluateJs: evaluateJs,
         headers: headers,
+        useNodeBridge: useNodeBridge,
       );
     }
 
@@ -193,6 +196,7 @@ if (!navigator.languages || navigator.languages.length === 0) {
         waitForSelector: waitForSelector,
         evaluateJs: evaluateJs,
         headers: headers,
+        useNodeBridge: useNodeBridge,
       );
     }
 
@@ -299,20 +303,23 @@ if (!navigator.languages || navigator.languages.length === 0) {
     String? waitForSelector,
     String? evaluateJs,
     Map<String, String>? headers,
+    bool useNodeBridge = true,
   }) async {
     // Prefer the Node sidecar's real-browser (Puppeteer) renderer so that
     // `waitForSelector` and `evaluateJs` are actually honoured on Windows.
     // Fall back to the plain Dio request only when the bridge is unavailable
     // or reports a failure.
-    final nodeResult = await _tryNodeRender(
-      url,
-      timeout: timeout,
-      waitForSelector: waitForSelector,
-      evaluateJs: evaluateJs,
-      headers: headers,
-    );
-    if (nodeResult != null) {
-      return nodeResult;
+    if (useNodeBridge) {
+      final nodeResult = await _tryNodeRender(
+        url,
+        timeout: timeout,
+        waitForSelector: waitForSelector,
+        evaluateJs: evaluateJs,
+        headers: headers,
+      );
+      if (nodeResult != null) {
+        return nodeResult;
+      }
     }
 
     try {

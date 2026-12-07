@@ -23,6 +23,11 @@ import 'package:path/path.dart' as path;
 class ExtensionUtils {
   static Map<String, ExtensionService> runtimes = {};
   static Map<String, String> extensionErrorMap = {};
+  static const int _maxInMemoryLogs = 500;
+  static const int _maxInMemoryNetworkLogs = 200;
+  static final RxList<ExtensionLog> logs = <ExtensionLog>[].obs;
+  static final RxMap<String, ExtensionNetworkLog> networkLogs =
+      <String, ExtensionNetworkLog>{}.obs;
 
   static String get extensionsDir => path.join(
         MiruDirectory.getDirectory,
@@ -345,7 +350,18 @@ class ExtensionUtils {
     ExtensionLogLevel level,
     String logContent,
   ) async {
-    if (!Get.isRegistered<SettingsController>()) {
+    final entry = ExtensionLog(
+      extension: ext,
+      content: logContent,
+      time: DateTime.now(),
+      level: level,
+    );
+    if (logs.length >= _maxInMemoryLogs) {
+      logs.removeAt(0);
+    }
+    logs.add(entry);
+
+    if (Platform.isAndroid || !Get.isRegistered<SettingsController>()) {
       return;
     }
     final windowId = Get.find<SettingsController>().extensionLogWindowId.value;
@@ -356,14 +372,7 @@ class ExtensionUtils {
       DesktopMultiWindow.invokeMethod(
         windowId,
         "addLog",
-        jsonEncode(
-          ExtensionLog(
-            extension: ext,
-            content: logContent,
-            time: DateTime.now(),
-            level: level,
-          ).toJson(),
-        ),
+        jsonEncode(entry.toJson()),
       );
     } catch (e) {
       debugPrint(e.toString());
@@ -374,7 +383,14 @@ class ExtensionUtils {
     String key,
     ExtensionNetworkLog log,
   ) {
-    if (!Get.isRegistered<SettingsController>()) {
+    if (!networkLogs.containsKey(key) &&
+        networkLogs.length >= _maxInMemoryNetworkLogs) {
+      networkLogs.remove(networkLogs.keys.first);
+    }
+    networkLogs[key] = log;
+    networkLogs.refresh();
+
+    if (Platform.isAndroid || !Get.isRegistered<SettingsController>()) {
       return;
     }
     final windowId = Get.find<SettingsController>().extensionLogWindowId.value;

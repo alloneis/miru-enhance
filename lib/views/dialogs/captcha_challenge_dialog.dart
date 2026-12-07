@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -81,10 +82,16 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
 
   Future<void> _completeVerification(bool success) async {
     final cookieStr = await _extractCookies();
-    try {
-      await MiruRequest.setCookie(cookieStr, widget.baseSite ?? currentUrl);
-    } catch (e) {
-      MiruLog.e('Failed to save captcha cookies: $e');
+    if (cookieStr.isNotEmpty) {
+      try {
+        await MiruRequest.setCookie(cookieStr, currentUrl);
+        final base = widget.baseSite;
+        if (base != null && base.isNotEmpty && base != currentUrl) {
+          await MiruRequest.setCookie(cookieStr, base);
+        }
+      } catch (e) {
+        MiruLog.e('Failed to save captcha cookies: $e');
+      }
     }
     if (!mounted) return;
     Navigator.of(context).pop(
@@ -110,21 +117,27 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final screenSize = MediaQuery.of(context).size;
+    final isCompact = screenSize.width < 520;
     return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 12 : 24,
+        vertical: isCompact ? 16 : 24,
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           maxWidth: 900,
-          maxHeight: 650,
+          maxHeight: 680,
         ),
         child: SizedBox(
-          width: MediaQuery.of(context).size.width * 0.8,
-          height: MediaQuery.of(context).size.height * 0.8,
+          width: isCompact ? screenSize.width * 0.94 : screenSize.width * 0.82,
+          height:
+              isCompact ? screenSize.height * 0.82 : screenSize.height * 0.80,
           child: Column(
             children: [
-              _buildTitleBar(context),
-              if (progress < 1.0)
-                LinearProgressIndicator(value: progress),
+              _buildTitleBar(context, isCompact: isCompact),
+              if (progress < 1.0) LinearProgressIndicator(value: progress),
               Expanded(
                 child: InAppWebView(
                   initialUrlRequest: URLRequest(
@@ -133,9 +146,17 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
                   initialSettings: InAppWebViewSettings(
                     userAgent: MiruStorage.getUASetting(),
                     javaScriptEnabled: true,
+                    domStorageEnabled: true,
+                    databaseEnabled: true,
                     cacheEnabled: true,
                     thirdPartyCookiesEnabled: true,
                   ),
+                  initialUserScripts: UnmodifiableListView<UserScript>([
+                    UserScript(
+                      source: BrowserWebViewService.stealthScript,
+                      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                    ),
+                  ]),
                   onWebViewCreated: (controller) {
                     webViewController = controller;
                   },
@@ -147,7 +168,7 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
                     }
                   },
                   onLoadStop: (controller, url) async {
-                    if (url != null) {
+                    if (url != null && mounted) {
                       setState(() {
                         currentUrl = url.toString();
                       });
@@ -163,7 +184,7 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
                     }
                   },
                   onUpdateVisitedHistory: (controller, url, isReload) {
-                    if (url != null) {
+                    if (url != null && mounted) {
                       setState(() {
                         currentUrl = url.toString();
                       });
@@ -171,6 +192,18 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
                   },
                 ),
               ),
+              if (isCompact)
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => _completeVerification(true),
+                      icon: const Icon(Icons.verified_outlined),
+                      label: const Text('Verification Completed'),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -178,9 +211,9 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
     );
   }
 
-  Widget _buildTitleBar(BuildContext context) {
+  Widget _buildTitleBar(BuildContext context, {required bool isCompact}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
           Expanded(
@@ -203,12 +236,14 @@ class _CaptchaChallengeDialogState extends State<CaptchaChallengeDialog> {
             icon: const Icon(Icons.close),
             onPressed: _close,
           ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: () => _completeVerification(true),
-            icon: const Icon(Icons.verified_outlined),
-            label: const Text('Verification Completed'),
-          ),
+          if (!isCompact) ...[
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: () => _completeVerification(true),
+              icon: const Icon(Icons.verified_outlined),
+              label: const Text('Verification Completed'),
+            ),
+          ],
         ],
       ),
     );

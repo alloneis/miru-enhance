@@ -273,19 +273,26 @@ class _VideoPlayerDesktopControlsState
                     // header
                     Opacity(
                       opacity: _showControls ? 1 : 0,
-                      child: _Header(
-                        title: _c.title,
-                        episode: _c.playList[_c.index.value].name,
-                        onInfo: () {
-                          _c.toggleSideBar(SidebarTab.info);
-                        },
-                        onClose: () {
-                          if (_c.isFullScreen.value) {
-                            WindowManager.instance.setFullScreen(false);
-                          }
-                          router.pop();
-                        },
-                      ),
+                      child: Obx(() {
+                        final idx = _c.index.value;
+                        final epName =
+                            (idx >= 0 && idx < _c.playList.length)
+                                ? _c.playList[idx].name
+                                : '';
+                        return _Header(
+                          title: _c.title,
+                          episode: epName,
+                          onInfo: () {
+                            _c.toggleSideBar(SidebarTab.info);
+                          },
+                          onClose: () {
+                            if (_c.isFullScreen.value) {
+                              WindowManager.instance.setFullScreen(false);
+                            }
+                            router.pop();
+                          },
+                        );
+                      }),
                     ),
                     // center
                     const Spacer(),
@@ -615,8 +622,7 @@ class _Footer extends StatelessWidget {
                           // 设置
                           IconButton(
                             onPressed: () {
-                              final showPlayList = controller.showSidebar.value;
-                              controller.showSidebar.value = !showPlayList;
+                              controller.toggleSideBar(SidebarTab.settings);
                             },
                             icon: const Icon(
                               FluentIcons.settings,
@@ -783,16 +789,18 @@ class _EpisodeState extends State<_Episode> {
                       constraints: const BoxConstraints(
                         maxHeight: 500,
                       ),
-                      child: PlayList(
-                        title: widget.controller.title,
-                        list: widget.controller.playList
-                            .map((e) => e.name)
-                            .toList(),
-                        selectIndex: widget.controller.index.value,
-                        onChange: (value) {
-                          widget.controller.index.value = value;
-                          router.pop();
-                        },
+                      child: Obx(
+                        () => PlayList(
+                          title: widget.controller.title,
+                          list: widget.controller.playList
+                              .map((e) => e.name)
+                              .toList(),
+                          selectIndex: widget.controller.index.value,
+                          onChange: (value) {
+                            widget.controller.index.value = value;
+                            router.pop();
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -1186,15 +1194,23 @@ class _SeekBarState extends State<_SeekBar> {
   @override
   void initState() {
     super.initState();
+    position = widget.controller.player.state.position;
+    duration = widget.controller.player.state.duration;
     positionSubscription =
         widget.controller.player.stream.position.listen((event) {
-      if (!_isDrag) {
-        position = event;
+      if (!_isDrag && mounted && event.inSeconds != position.inSeconds) {
+        setState(() {
+          position = event;
+        });
       }
     });
     durationSubscription =
         widget.controller.player.stream.duration.listen((event) {
-      duration = event;
+      if (mounted && event.inSeconds != duration.inSeconds) {
+        setState(() {
+          duration = event;
+        });
+      }
     });
   }
 

@@ -814,7 +814,7 @@ class VideoPlayerController extends GetxController {
 
   // 切换侧边栏
   toggleSideBar(SidebarTab tab) {
-    if (showSidebar.value) {
+    if (showSidebar.value && initSidebarTab.value == tab) {
       showSidebar.value = false;
       return;
     }

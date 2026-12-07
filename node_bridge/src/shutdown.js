@@ -7,7 +7,12 @@
 ///   2. Parent-PID polling every two seconds catches unusual handle lifetime
 ///      cases (a small PID-reuse risk is accepted; stdin EOF remains primary).
 ///   3. SIGINT/SIGTERM handlers give POSIX hosts a clean exit path.
-function setupShutdown({ parentPid = null, logger = console, shutdown }) {
+function setupShutdown({
+  parentPid = null,
+  standalone = false,
+  logger = console,
+  shutdown,
+}) {
   let exited = false;
 
   const exitNow = (reason) => {
@@ -36,14 +41,16 @@ function setupShutdown({ parentPid = null, logger = console, shutdown }) {
     process.exit(0);
   };
 
-  process.stdin.resume();
-  process.stdin.on('end', () => exitNow('stdin ended'));
-  process.stdin.on('close', () => exitNow('stdin closed'));
-  process.stdin.on('error', (err) => {
-    if (err && (err.code === 'EPIPE' || err.code === 'ECONNRESET')) {
-      exitNow('stdin pipe broken');
-    }
-  });
+  if (!standalone) {
+    process.stdin.resume();
+    process.stdin.on('end', () => exitNow('stdin ended'));
+    process.stdin.on('close', () => exitNow('stdin closed'));
+    process.stdin.on('error', (err) => {
+      if (err && (err.code === 'EPIPE' || err.code === 'ECONNRESET')) {
+        exitNow('stdin pipe broken');
+      }
+    });
+  }
 
   const parentId = Number.parseInt(String(parentPid), 10);
   let checkingParent = false;

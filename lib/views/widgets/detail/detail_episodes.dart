@@ -259,28 +259,39 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
     );
   }
 
+  void _syncEpisodesState() {
+    episodes = c.isLoading.value ? [] : c.detail?.episodes ?? [];
+    final rawGroup = c.selectEpGroup.value;
+    if (episodes.isNotEmpty && (rawGroup < 0 || rawGroup >= episodes.length)) {
+      c.selectEpGroup.value = 0;
+    }
+    dropdownItems = [
+      for (var i = 0; i < episodes.length; i++)
+        DropdownMenuItem<int>(
+          value: i,
+          child: Text(episodes[i].title),
+        )
+    ];
+    comboBoxItems = [
+      for (var i = 0; i < episodes.length; i++)
+        fluent.ComboBoxItem<int>(
+          value: i,
+          child: Text(episodes[i].title),
+        )
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Obx(() {
-      episodes = c.isLoading.value ? [] : c.detail!.episodes ?? [];
-      dropdownItems = [
-        for (var i = 0; i < episodes.length; i++)
-          DropdownMenuItem<int>(
-            value: i,
-            child: Text(episodes[i].title),
-          )
-      ];
-      comboBoxItems = [
-        for (var i = 0; i < episodes.length; i++)
-          fluent.ComboBoxItem<int>(
-            value: i,
-            child: Text(episodes[i].title),
-          )
-      ];
-      return PlatformBuildWidget(
-        androidBuilder: _buildAndroidEpisodes,
-        desktopBuilder: _buildDesktopEpisodes,
-      );
-    });
+    return PlatformBuildWidget(
+      androidBuilder: (context) => Obx(() {
+        _syncEpisodesState();
+        return _buildAndroidEpisodes(context);
+      }),
+      desktopBuilder: (context) => Obx(() {
+        _syncEpisodesState();
+        return _buildDesktopEpisodes(context);
+      }),
+    );
   }
 }

@@ -2,17 +2,55 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        maven { url "https://jitpack.io" }
     }
 }
 
-rootProject.buildDir = '../build'
+def newBuildDir = rootProject.layout.buildDirectory.dir("../../build").get()
+rootProject.layout.buildDirectory.value(newBuildDir)
+
 subprojects {
-    project.buildDir = "${rootProject.buildDir}/${project.name}"
+    def newSubprojectBuildDir = newBuildDir.dir(project.name)
+    project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+
+subprojects {
+    afterEvaluate { project ->
+        if (project.plugins.hasPlugin("com.android.application") ||
+            project.plugins.hasPlugin("com.android.library")) {
+            project.android {
+                compileSdkVersion 36
+                if (namespace == null || namespace.isEmpty()) {
+                    def manifestFile = project.file("src/main/AndroidManifest.xml")
+                    def pkgName = null
+                    if (manifestFile.exists()) {
+                        def matcher = (manifestFile.getText("UTF-8") =~ /package\s*=\s*"([^"]+)"/)
+                        if (matcher.find()) {
+                            pkgName = matcher.group(1)
+                        }
+                    }
+                    namespace = (pkgName != null && !pkgName.isEmpty())
+                        ? pkgName
+                        : "miru.plugin.${project.name.replaceAll('[^A-Za-z0-9_]', '_')}"
+                }
+                compileOptions {
+                    sourceCompatibility JavaVersion.VERSION_17
+                    targetCompatibility JavaVersion.VERSION_17
+                }
+            }
+        }
+        project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+            compilerOptions {
+                jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+            }
+        }
+    }
+}
+
 subprojects {
     project.evaluationDependsOn(':app')
 }
 
 tasks.register("clean", Delete) {
-    delete rootProject.buildDir
+    delete rootProject.layout.buildDirectory
 }

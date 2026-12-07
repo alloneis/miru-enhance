@@ -1,9 +1,11 @@
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
+import 'package:miru_app/data/services/browser_web_view_service.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_storage.dart';
 import 'package:miru_app/utils/request.dart';
@@ -96,7 +98,10 @@ class _AuthWebViewPageState extends State<AuthWebViewPage> {
     if (cookieStr.isNotEmpty) {
       final targetUrl = widget.baseSite ?? currentUrl;
       try {
-        await MiruRequest.setCookie(cookieStr, targetUrl);
+        await MiruRequest.setCookie(cookieStr, currentUrl);
+        if (targetUrl != currentUrl) {
+          await MiruRequest.setCookie(cookieStr, targetUrl);
+        }
         widget.onCookiesSaved?.call(cookieStr);
       } catch (e) {
         MiruLog.e('Failed to save cookies for $targetUrl: $e');
@@ -194,9 +199,17 @@ class _AuthWebViewPageState extends State<AuthWebViewPage> {
                     initialSettings: InAppWebViewSettings(
                       userAgent: MiruStorage.getUASetting(),
                       javaScriptEnabled: true,
+                      domStorageEnabled: true,
+                      databaseEnabled: true,
                       cacheEnabled: true,
                       thirdPartyCookiesEnabled: true,
                     ),
+                    initialUserScripts: UnmodifiableListView<UserScript>([
+                      UserScript(
+                        source: BrowserWebViewService.stealthScript,
+                        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                      ),
+                    ]),
                     onWebViewCreated: (controller) {
                       webViewController = controller;
                     },

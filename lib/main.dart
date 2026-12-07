@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:miru_app/controllers/application_controller.dart';
+import 'package:miru_app/data/services/js_env_service.dart';
 import 'package:miru_app/utils/log.dart';
 import 'package:miru_app/utils/miru_directory.dart';
 import 'package:miru_app/utils/request.dart';
@@ -51,6 +52,7 @@ void main(List<String> args) async {
     MiruLog.ensureInitialized();
     await ApplicationUtils.ensureInitialized();
     await MiruRequest.ensureInitialized();
+    await JsEnvService.ensureInitialized();
     ExtensionUtils.ensureInitialized();
     MediaKit.ensureInitialized();
 

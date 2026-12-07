@@ -139,8 +139,10 @@ async function dispatch(ctx, method, params) {
       clearVmCache();
       return { ok: true };
     case 'tlsFetch':
+    case 'fetch.fetchUrl':
       return await tlsFetch(params);
     case 'browser.render':
+    case 'browser.renderPage':
       return await renderPage(params);
     case 'system.shutdown':
       setTimeout(() => {
@@ -333,9 +335,12 @@ async function startBridge(config = {}) {
     socket.on('close', () => ctx.sockets.delete(socket));
   });
 
+  const bindHost = config.host || '127.0.0.1';
+  const bindPort = Number.isInteger(config.port) && config.port >= 0 ? config.port : 0;
+
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(bindPort, bindHost, () => {
       server.removeListener('error', reject);
       resolve();
     });
@@ -344,10 +349,11 @@ async function startBridge(config = {}) {
   ctx.server = server;
   const address = server.address();
   const port =
-    address && typeof address === 'object' ? address.port : 0;
+    address && typeof address === 'object' ? address.port : bindPort;
 
   ctx.stopWatch = setupShutdown({
     parentPid,
+    standalone: Boolean(config.standalone),
     logger,
     shutdown: () => gracefulShutdown(ctx),
   });

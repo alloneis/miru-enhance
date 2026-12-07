@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:android_intent_plus/android_intent.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -9,6 +8,7 @@ import 'package:miru_app/models/video_download.dart';
 import 'package:miru_app/utils/i18n.dart';
 import 'package:miru_app/utils/router.dart';
 import 'package:miru_app/utils/video_download_manager.dart';
+import 'package:miru_app/views/pages/download/offline_video_player_page.dart';
 import 'package:miru_app/views/widgets/button.dart';
 import 'package:miru_app/views/widgets/messenger.dart';
 import 'package:miru_app/views/widgets/platform_widget.dart';
@@ -142,22 +142,11 @@ class _DownloadPageState extends State<DownloadPage> {
       return;
     }
     try {
-      if (Platform.isWindows) {
-        await Process.run('explorer.exe', [localPath]);
-      } else if (Platform.isAndroid) {
-        await AndroidIntent(
-          action: 'action_view',
-          data: Uri.file(localPath).toString(),
-          type: 'video/*',
-        ).launch();
-      } else if (Platform.isMacOS) {
-        await Process.run('open', [localPath]);
-      } else {
-        await launchUrl(
-          Uri.file(localPath),
-          mode: LaunchMode.externalApplication,
-        );
-      }
+      await OfflineVideoPlayerPage.open(
+        context,
+        filePath: localPath,
+        title: task.title,
+      );
     } catch (e) {
       if (!mounted) {
         return;

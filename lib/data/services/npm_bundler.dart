@@ -57,6 +57,26 @@ class NpmBundler {
     }
 
     final entry = bundleModule(indexFile.path);
+    final aliases = <String, String>{};
+    final pkgJsonFile = File(path.join(npmDir.path, 'package.json'));
+    if (pkgJsonFile.existsSync()) {
+      try {
+        final pkgDecoded = jsonDecode(pkgJsonFile.readAsStringSync());
+        if (pkgDecoded is Map && pkgDecoded['dependencies'] is Map) {
+          final deps = pkgDecoded['dependencies'] as Map;
+          for (final depName in deps.keys.map((k) => k.toString())) {
+            try {
+              final resolved = resolveRequire(depName, npmDir.path);
+              final bundled = bundleModule(resolved);
+              aliases[depName] = bundled.id;
+            } catch (_) {
+              // Dependency not installed in node_modules yet; skip gracefully.
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     final buffer = StringBuffer()
       ..writeln('(function (root, factory) {')
       ..writeln(
@@ -68,6 +88,7 @@ class NpmBundler {
       ..writeln(
         '})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {',
       )
+      ..writeln('  var __miruAliases = ${jsonEncode(aliases)};')
       ..writeln('  var __miruNpmRegistry = {');
     for (var i = 0; i < modules.length; i++) {
       final module = modules[i];
@@ -84,7 +105,8 @@ class NpmBundler {
     buffer
       ..writeln('  };')
       ..writeln('  function __miruRequire(id) {')
-      ..writeln('    var record = __miruNpmRegistry[id];')
+      ..writeln('    var resolvedId = __miruAliases[id] || id;')
+      ..writeln('    var record = __miruNpmRegistry[resolvedId];')
       ..writeln('    if (!record) {')
       ..writeln('      throw new Error("Cannot find module: " + id);')
       ..writeln('    }')
@@ -95,9 +117,13 @@ class NpmBundler {
       ..writeln('    }')
       ..writeln('    return record.exports;')
       ..writeln('  }')
+      ..writeln('  if (typeof root.require !== "function") {')
+      ..writeln('    root.require = __miruRequire;')
+      ..writeln('  }')
       ..writeln('  __miruRequire(${jsonEncode(entry.id)});')
       ..writeln('  root.__miruNpm = {')
       ..writeln('    require: __miruRequire,')
+      ..writeln('    aliases: __miruAliases,')
       ..writeln('    registry: __miruNpmRegistry')
       ..writeln('  };')
       ..writeln('});');
